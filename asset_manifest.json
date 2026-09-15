@@ -1,0 +1,250 @@
+{
+  "version": "1.0.0",
+  "units": "meters",
+  "pivot": "bottom_center",
+  "assets": {
+    "chiavari_gold_chair": {
+      "name": "Chiavari Gold Banquet Chair",
+      "category": "seating",
+      "dimensions": [
+        0.42,
+        0.92,
+        0.45
+      ],
+      "lod_textures": {
+        "normal": true,
+        "roughness": true
+      },
+      "pbr": {
+        "metallic": 0.85,
+        "roughness": 0.22,
+        "cushion_color": "#721121",
+        "frame_color": "#d4af37"
+      },
+      "model_url": "assets/models/chiavari_gold_chair.glb",
+      "tags": [
+        "chair",
+        "banquet",
+        "gold",
+        "velvet",
+        "wedding",
+        "luxury"
+      ]
+    },
+    "office_executive_chair": {
+      "name": "Executive Ergonomic Swivel Chair",
+      "category": "seating",
+      "dimensions": [
+        0.55,
+        1.05,
+        0.55
+      ],
+      "lod_textures": {
+        "normal": true,
+        "roughness": true
+      },
+      "pbr": {
+        "metallic": 0.75,
+        "roughness": 0.35,
+        "leather_color": "#1e293b",
+        "chrome_color": "#e2e8f0"
+      },
+      "model_url": "assets/models/office_executive_chair.glb",
+      "tags": [
+        "chair",
+        "office",
+        "executive",
+        "boardroom",
+        "conference",
+        "swivel"
+      ]
+    },
+    "banquet_round_table": {
+      "name": "Round Banquet Table (1.8m)",
+      "category": "tables",
+      "dimensions": [
+        1.8,
+        0.76,
+        1.8
+      ],
+      "lod_textures": {
+        "normal": true,
+        "roughness": true
+      },
+      "pbr": {
+        "metallic": 0.05,
+        "roughness": 0.65,
+        "cloth_color": "#fdfbf7"
+      },
+      "model_url": "assets/models/banquet_round_table.glb",
+      "tags": [
+        "table",
+        "round",
+        "banquet",
+        "dining",
+        "cloth"
+      ]
+    },
+    "boardroom_rect_table": {
+      "name": "Executive Boardroom Table",
+      "category": "tables",
+      "dimensions": [
+        5.5,
+        0.76,
+        2.0
+      ],
+      "lod_textures": {
+        "normal": true,
+        "roughness": true
+      },
+      "pbr": {
+        "metallic": 0.15,
+        "roughness": 0.28,
+        "wood_color": "#2b1c14"
+      },
+      "model_url": "assets/models/boardroom_rect_table.glb",
+      "tags": [
+        "table",
+        "conference",
+        "boardroom",
+        "meeting",
+        "wooden",
+        "executive"
+      ]
+    },
+    "cafe_square_table": {
+      "name": "Modern Square Cafe Table",
+      "category": "tables",
+      "dimensions": [
+        0.9,
+        0.75,
+        0.9
+      ],
+      "pbr": {
+        "metallic": 0.1,
+        "roughness": 0.45,
+        "wood_color": "#3e2723"
+      },
+      "model_url": "assets/models/cafe_square_table.glb",
+      "tags": [
+        "table",
+        "cafe",
+        "square",
+        "coffee",
+        "restaurant"
+      ]
+    },
+    "crystal_chandelier": {
+      "name": "Multi-tier Imperial Crystal Chandelier",
+      "category": "lighting",
+      "dimensions": [
+        1.6,
+        1.8,
+        1.6
+      ],
+      "pbr": {
+        "metallic": 0.95,
+        "roughness": 0.08,
+        "glass_ior": 1.52,
+        "gold_color": "#d4af37"
+      },
+      "light": {
+        "type": "point",
+        "color": "#ffecd2",
+        "intensity": 2.0,
+        "distance": 14,
+        "decay": 2
+      },
+      "model_url": "assets/models/crystal_chandelier.glb",
+      "tags": [
+        "chandelier",
+        "crystal",
+        "light",
+        "luxury",
+        "ceiling",
+        "grand"
+      ]
+    },
+    "stage_podium_curtains": {
+      "name": "Royal Stage Platform with Velvet Curtains",
+      "category": "architecture",
+      "dimensions": [
+        8.0,
+        4.5,
+        4.0
+      ],
+      "pbr": {
+        "stage_wood": "#3d1a10",
+        "curtain_velvet": "#7a111a",
+        "gold_trim": "#d4af37"
+      },
+      "model_url": "assets/models/stage_podium_curtains.glb",
+      "tags": [
+        "stage",
+        "curtains",
+        "podium",
+        "backdrop",
+        "platform"
+      ]
+    },
+    "presentation_screen": {
+      "name": "4K Ultra-Wide Presentation Display",
+      "category": "electronics",
+      "dimensions": [
+        4.0,
+        2.2,
+        0.1
+      ],
+      "pbr": {
+        "emissive": "#1e3a8a",
+        "intensity": 0.8
+      },
+      "model_url": "assets/models/presentation_screen.glb",
+      "tags": [
+        "screen",
+        "display",
+        "tv",
+        "presentation",
+        "board",
+        "projector"
+      ]
+    },
+    "king_master_bed": {
+      "name": "Contemporary King Master Bed",
+      "category": "bedroom",
+      "dimensions": [
+        2.0,
+        1.2,
+        2.2
+      ],
+      "pbr": {
+        "fabric": "#f1f5f9",
+        "headboard": "#334155",
+        "wood": "#1e293b"
+      },
+      "model_url": "assets/models/king_master_bed.glb",
+      "tags": [
+        "bed",
+        "king",
+        "bedroom",
+        "suite",
+        "hotel",
+        "pillows"
+      ]
+    }
+  },
+  "models": [
+    {
+      "name": "3D diorama of modern open-plan office with desks, fountain, chairs",
+      "glb": "assets/models/3d_diorama_of_modern_open_1789378002.glb",
+      "obj": "assets/models/3d_diorama_of_modern_open_1789378002.obj",
+      "created_at": "2026-09-14 14:56:43"
+    },
+    {
+      "name": "Grand Banquet Hall 3D Diorama (High-Poly)",
+      "glb": "assets/models/grand_banquet_hall_diorama.glb",
+      "obj": "grand_banquet_hall_diorama.obj",
+      "created_at": "2026-09-14 15:06:07"
+    }
+  ]
+}

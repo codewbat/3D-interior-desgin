@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+shap_e_model_cache/
+*.pt
+*.pth
+*.bin
+node_modules/
+.venv/
+venv/

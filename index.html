@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Conversational AI 3D Scene Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  
+  <!-- Three.js and Addons -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+</head>
+<body>
+  <!-- 3D Canvas -->
+  <div id="canvas-container"></div>
+
+  <!-- Top Glass Header (Fixed & Always Visible) -->
+  <header class="top-nav">
+    <div class="brand">
+      <div class="logo-icon">✨</div>
+      <div class="brand-text">
+        <h1>AI 3D Scene Designer</h1>
+        <span id="scene-specs-badge" class="badge">Conversational Real-time Prompt Engine</span>
+      </div>
+    </div>
+
+    <!-- Live Scene Status -->
+    <div class="quick-stats" id="quick-stats">
+      <div class="stat-item">
+        <span class="stat-val" id="stat-dim">40m × 30m × 8m</span>
+        <span class="stat-lbl">Dimensions</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-val" id="stat-tables-count">40 Tables</span>
+        <span class="stat-lbl">Tables</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-val" id="stat-chairs-count">400 Chairs</span>
+        <span class="stat-lbl">Chairs</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-val" id="stat-curtain-color" style="color: #f43f5e;">Crimson</span>
+        <span class="stat-lbl">Curtains</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-val" id="stat-cloth-color" style="color: #fdfbf7;">Ivory</span>
+        <span class="stat-lbl">Table Cloth</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-val" id="stat-ch-style" style="color: #d4af37;">Cascading</span>
+        <span class="stat-lbl">Jhumer / Light</span>
+      </div>
+      <div class="stat-item budget-stat-item" id="btn-quick-budget" title="Click to view live itemized budget breakdown">
+        <span class="stat-val stat-budget" id="stat-budget-total">$18,450</span>
+        <span class="stat-lbl">💰 Budget <span id="stat-budget-delta" class="stat-delta"></span></span>
+      </div>
+    </div>
+
+    <div class="nav-actions">
+      <button id="btn-toggle-budget" class="btn btn-budget">
+        <span class="btn-icon">💰</span>
+        Budget Tracker
+      </button>
+      <button id="btn-toggle-trellis" class="btn btn-ai-gradient">
+        <span class="btn-icon">🤖</span>
+        TRELLIS Text-to-3D
+      </button>
+      <button id="btn-toggle-customizer" class="btn btn-secondary">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+        Manual Controls
+      </button>
+      <button id="btn-toggle-json" class="btn btn-secondary">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+        JSON
+      </button>
+      <button id="btn-export-glb" class="btn btn-primary">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+        Download GLB
+      </button>
+    </div>
+  </header>
+
+  <!-- Left Sidebar Controls -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <h2>Camera & Viewport</h2>
+      <span class="subtext">3D Scene Presets</span>
+    </div>
+
+      <!-- Camera Presets -->
+      <div class="control-group">
+        <label class="group-title">Camera Perspectives</label>
+        <div class="grid-2">
+          <button class="preset-btn" data-cam="stage">👑 Stage & Mandap</button>
+          <button class="preset-btn active" data-cam="walkthrough">🚶 Aisle View</button>
+          <button class="preset-btn" data-cam="overview">🛰️ Full Overview</button>
+          <button class="preset-btn" data-cam="diorama">📦 3D Diorama View</button>
+          <button class="preset-btn" data-cam="meeting">🤝 Meeting Area</button>
+          <button class="preset-btn" data-cam="workstation">💻 Workstations</button>
+        </div>
+      </div>
+
+    <!-- Lighting Themes -->
+    <div class="control-group">
+      <label class="group-title">Lighting & Ambience</label>
+      <div class="grid-2">
+        <button class="theme-btn active" data-theme="evening">✨ Warm Gold</button>
+        <button class="theme-btn" data-theme="daylight">☀️ Studio Daylight</button>
+        <button class="theme-btn" data-theme="royal">👑 Royal Velvet</button>
+        <button class="theme-btn" data-theme="cyber">🌌 Midnight Gala</button>
+      </div>
+    </div>
+
+    <!-- Visibility Layers -->
+    <div class="control-group">
+      <label class="group-title">Visibility Layers</label>
+      <div class="toggle-list">
+        <label class="switch-row">
+          <span>Ceiling & Chandeliers (Jhumer)</span>
+          <input type="checkbox" id="toggle-ceiling" checked>
+          <span class="slider"></span>
+        </label>
+        <label class="switch-row">
+          <span>Arched Windows & Garden</span>
+          <input type="checkbox" id="toggle-walls" checked>
+          <span class="slider"></span>
+        </label>
+        <label class="switch-row">
+          <span>Dimensions & Grid</span>
+          <input type="checkbox" id="toggle-grid" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Custom GLB Drag & Drop Zone -->
+    <div class="dropzone-box" id="glb-dropzone">
+      <div class="drop-icon">📦</div>
+      <strong>Drag & Drop Custom .GLB</strong>
+      <p>Drop TRELLIS / Poly Haven models here</p>
+      <input type="file" id="file-input-glb" accept=".glb,.gltf" style="display: none;">
+      <button class="btn btn-xs btn-secondary" style="margin-top: 6px;" onclick="document.getElementById('file-input-glb').click()">Browse File</button>
+    </div>
+  </aside>
+
+  <!-- Right Drawer: Furniture & Material Customizer -->
+  <div class="customizer-drawer hidden" id="customizer-drawer">
+    <div class="drawer-header">
+      <div class="drawer-title">
+        <span class="code-tag">🛠️ PBR</span>
+        <h3>Manual Controls & Customizer</h3>
+      </div>
+      <button id="btn-close-customizer" class="btn-close">&times;</button>
+    </div>
+
+    <div class="customizer-body">
+      <!-- 🪑 Chair 3D Model Style -->
+      <div class="custom-section">
+        <label class="section-title">Chair 3D Model Style</label>
+        <div class="style-grid">
+          <button class="style-card active" data-chair-style="chiavari">
+            <span class="card-icon">👑</span>
+            <div class="card-info">
+              <strong>Chiavari Gold</strong>
+              <small>Carved Spindles & Velvet</small>
+            </div>
+          </button>
+          <button class="style-card" data-chair-style="velvet_armchair">
+            <span class="card-icon">🛋️</span>
+            <div class="card-info">
+              <strong>Royal Armchair</strong>
+              <small>Curved Shell & Padded</small>
+            </div>
+          </button>
+          <button class="style-card" data-chair-style="crossback">
+            <span class="card-icon">🪵</span>
+            <div class="card-info">
+              <strong>French Crossback</strong>
+              <small>Artisan Wood Curve</small>
+            </div>
+          </button>
+          <button class="style-card" data-chair-style="modern_dining">
+            <span class="card-icon">✨</span>
+            <div class="card-info">
+              <strong>Modern Minimalist</strong>
+              <small>Tapered Metal & Leather</small>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- 🎨 Chair Materials & Colors -->
+      <div class="custom-section">
+        <label class="section-title">Chair Cushion & Velvet Color</label>
+        <div class="color-palette" id="chair-cushion-palette">
+          <button class="color-dot active" data-cushion="#721121" style="background: #721121;" title="Burgundy Crimson"></button>
+          <button class="color-dot" data-cushion="#0e1f3d" style="background: #0e1f3d;" title="Royal Navy"></button>
+          <button class="color-dot" data-cushion="#143622" style="background: #143622;" title="Emerald Green"></button>
+          <button class="color-dot" data-cushion="#d4af37" style="background: #d4af37;" title="Imperial Gold"></button>
+          <button class="color-dot" data-cushion="#1c1917" style="background: #1c1917;" title="Midnight Onyx"></button>
+          <button class="color-dot" data-cushion="#fdfbf7" style="background: #fdfbf7;" title="Ivory Cream"></button>
+        </div>
+      </div>
+
+      <!-- 🎭 Stage Curtains Color -->
+      <div class="custom-section">
+        <label class="section-title">Stage Velvet Curtains Color</label>
+        <div class="color-palette" id="curtain-palette">
+          <button class="color-dot active" data-curtain="#721121" style="background: #721121;" title="Velvet Crimson"></button>
+          <button class="color-dot" data-curtain="#143622" style="background: #143622;" title="Emerald Green"></button>
+          <button class="color-dot" data-curtain="#0e1f3d" style="background: #0e1f3d;" title="Royal Navy"></button>
+          <button class="color-dot" data-curtain="#d4af37" style="background: #d4af37;" title="Imperial Gold"></button>
+          <button class="color-dot" data-curtain="#4a154b" style="background: #4a154b;" title="Royal Purple"></button>
+          <button class="color-dot" data-curtain="#111317" style="background: #111317;" title="Midnight Black"></button>
+        </div>
+      </div>
+
+      <!-- ✨ Chandelier / Jhumer Design Style -->
+      <div class="custom-section">
+        <label class="section-title">Chandelier (Jhumer) Design</label>
+        <div class="style-grid">
+          <button class="style-card active" data-ch-style="cascading">
+            <span class="card-icon">💎</span>
+            <div class="card-info">
+              <strong>Cascading Crystal</strong>
+              <small>Multi-Tier Imperial</small>
+            </div>
+          </button>
+          <button class="style-card" data-ch-style="modern_rings">
+            <span class="card-icon">💫</span>
+            <div class="card-info">
+              <strong>Modern Gold Rings</strong>
+              <small>Geometric LED Hoops</small>
+            </div>
+          </button>
+          <button class="style-card" data-ch-style="sputnik">
+            <span class="card-icon">🌟</span>
+            <div class="card-info">
+              <strong>Sputnik Starburst</strong>
+              <small>Brass Star Rods</small>
+            </div>
+          </button>
+          <button class="style-card" data-ch-style="lantern">
+            <span class="card-icon">🏮</span>
+            <div class="card-info">
+              <strong>Gothic Lantern</strong>
+              <small>Glass & Wrought Iron</small>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- 🍽️ Tablecloth Color -->
+      <div class="custom-section">
+        <label class="section-title">Tablecloth Color</label>
+        <div class="color-palette" id="tablecloth-palette">
+          <button class="color-dot active" data-cloth="#fdfbf7" style="background: #fdfbf7;" title="Ivory Silk"></button>
+          <button class="color-dot" data-cloth="#721121" style="background: #721121;" title="Burgundy"></button>
+          <button class="color-dot" data-cloth="#0e1f3d" style="background: #0e1f3d;" title="Midnight Blue"></button>
+          <button class="color-dot" data-cloth="#143622" style="background: #143622;" title="Emerald"></button>
+          <button class="color-dot" data-cloth="#111317" style="background: #111317;" title="Black Velvet"></button>
+          <button class="color-dot" data-cloth="#d4af37" style="background: #d4af37;" title="Gold Brocade"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Drawer: 🤖 Microsoft TRELLIS Text-to-3D Generator -->
+  <div class="trellis-drawer hidden" id="trellis-drawer">
+    <div class="drawer-header">
+      <div class="drawer-title">
+        <span class="code-tag" style="background: rgba(99, 102, 241, 0.2); color: #818cf8; border-color: rgba(99, 102, 241, 0.4);">🤖 TRELLIS AI</span>
+        <h3>Microsoft TRELLIS Text-to-3D</h3>
+      </div>
+      <button id="btn-close-trellis" class="btn-close">&times;</button>
+    </div>
+
+    <div class="customizer-body">
+      <!-- Target Scene Asset Category -->
+      <div class="custom-section">
+        <label class="section-title">1. Target Object in Scene</label>
+        <div class="grid-2">
+          <button class="target-card active" data-target-type="chair">
+            <span class="card-icon">🪑</span>
+            <div><strong>Chair</strong><small>Replace 400 Chairs</small></div>
+          </button>
+          <button class="target-card" data-target-type="table">
+            <span class="card-icon">🍽️</span>
+            <div><strong>Table</strong><small>Replace 40 Tables</small></div>
+          </button>
+          <button class="target-card" data-target-type="chandelier">
+            <span class="card-icon">✨</span>
+            <div><strong>Jhumer</strong><small>Replace Chandeliers</small></div>
+          </button>
+          <button class="target-card" data-target-type="stage_decor">
+            <span class="card-icon">🎭</span>
+            <div><strong>Stage Decor</strong><small>Centerpiece / Arch</small></div>
+          </button>
+        </div>
+      </div>
+
+      <!-- 🧠 Groq Intelligence & Model Key Config -->
+      <div class="custom-section groq-config-section">
+        <div class="groq-header-row">
+          <label class="section-title" style="margin: 0;">🧠 Groq Model Intelligence</label>
+          <span id="groq-status-badge" class="badge-tag groq-badge">Checking...</span>
+        </div>
+        <div class="groq-key-input-row">
+          <input type="password" id="groq-key-input" class="groq-key-field" placeholder="Enter GROQ_API_KEY (gsk_...)" />
+          <button id="btn-save-groq-key" class="btn btn-xs btn-primary">Save Key</button>
+        </div>
+        <small class="groq-hint">Powers Llama-3.3-70B for instant prompt node decomposition.</small>
+      </div>
+
+      <!-- Text-to-3D Prompt -->
+      <div class="custom-section">
+        <div class="groq-header-row">
+          <label class="section-title" style="margin: 0;">2. Describe 3D Object</label>
+          <button id="btn-deconstruct-nodes" class="btn-deconstruct-prompt" title="Extract semantic prompt nodes with Groq">
+            <span>✨ Deconstruct to Nodes</span>
+          </button>
+        </div>
+        <textarea id="trellis-prompt-input" rows="3" class="trellis-textarea" placeholder="e.g. 'a royal gold baroque banquet chair with crimson velvet cushion' or 'a modern crystal multi-tier ring chandelier'"></textarea>
+      </div>
+
+      <!-- 🧩 Deconstructed Semantic Node Graph Preview -->
+      <div id="node-graph-container" class="custom-section node-graph-section hidden">
+        <label class="section-title">🧩 Extracted Semantic Nodes (Groq)</label>
+        <div class="nodes-grid">
+          <div class="node-card">
+            <span class="node-card-tag">NODE 1 • TARGET</span>
+            <strong id="node-val-target">Chair</strong>
+          </div>
+          <div class="node-card">
+            <span class="node-card-tag">NODE 2 • STYLE</span>
+            <strong id="node-val-style">Royal Neoclassical</strong>
+          </div>
+          <div class="node-card">
+            <span class="node-card-tag">NODE 3 • MATERIALS</span>
+            <strong id="node-val-materials">Solid Gold, Velvet</strong>
+          </div>
+          <div class="node-card">
+            <span class="node-card-tag">NODE 4 • GEOMETRY</span>
+            <strong id="node-val-geom">Curved cabriole legs</strong>
+          </div>
+        </div>
+        <div class="assembled-prompt-box">
+          <div class="assembled-header">
+            <span class="badge-mini">⚡ SYNTHESIZED TRELLIS PROMPT</span>
+            <button id="btn-use-assembled" class="btn-link-xs">Use in Generation</button>
+          </div>
+          <p id="assembled-prompt-text" class="assembled-text"></p>
+        </div>
+      </div>
+
+      <!-- Preset Quick Prompts -->
+      <div class="custom-section">
+        <label class="section-title">Quick AI Presets</label>
+        <div class="trellis-preset-chips">
+          <button class="t-chip" data-t-target="chair" data-t-prompt="a royal gold neoclassical banquet chair with red velvet cushion">👑 Royal Gold Chair</button>
+          <button class="t-chip" data-t-target="chair" data-t-prompt="a modern scandinavian oak wooden dining chair with curved backrest">🪵 Nordic Wood Chair</button>
+          <button class="t-chip" data-t-target="chandelier" data-t-prompt="a luxury multi-tier cascading crystal chandelier with warm golden glow">💎 Crystal Chandelier</button>
+          <button class="t-chip" data-t-target="table" data-t-prompt="an ornate white marble banquet table with carved gold leaf pedestal">🏛️ Marble Pedestal Table</button>
+        </div>
+      </div>
+
+      <!-- Action Button & Server Status -->
+      <div class="custom-section">
+        <button id="btn-run-trellis" class="btn btn-ai-generate-full">
+          <span class="btn-icon">⚡</span>
+          <span>Generate with TRELLIS AI</span>
+        </button>
+        <div id="trellis-status-box" class="trellis-status-box hidden">
+          <div class="status-spinner"></div>
+          <div class="status-text-wrapper">
+            <strong id="trellis-status-title">Contacting Hugging Face GPU...</strong>
+            <p id="trellis-status-desc">Generating 3D Neural Gaussians & extracting GLB mesh</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active AI Models List -->
+      <div class="custom-section">
+        <label class="section-title">Active 3D Models in Scene</label>
+        <div id="active-custom-models-list" class="custom-models-list">
+          <div class="model-badge">
+            <span>Standard PBR Procedural Engine</span>
+            <span class="badge-tag">ACTIVE</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Drawer: Live Scene Graph JSON Inspector -->
+  <div class="json-inspector-drawer hidden" id="json-drawer">
+    <div class="drawer-header">
+      <div class="drawer-title">
+        <span class="code-tag">&lt;JSON&gt;</span>
+        <h3>Live Scene Graph Schema</h3>
+      </div>
+      <div class="drawer-actions">
+        <button id="btn-apply-json" class="btn btn-xs btn-primary">Apply Changes</button>
+        <button id="btn-copy-json" class="btn btn-xs btn-secondary">Copy</button>
+        <button id="btn-close-json" class="btn-close">&times;</button>
+      </div>
+    </div>
+    <div class="editor-wrapper">
+      <textarea id="json-editor-area" spellcheck="false"></textarea>
+    </div>
+  </div>
+
+  <!-- Right Drawer: 💰 Dynamic Event Budget Tracker -->
+  <div class="budget-drawer hidden" id="budget-drawer">
+    <div class="drawer-header">
+      <div class="drawer-title">
+        <span class="code-tag" style="background: rgba(34, 197, 94, 0.15); color: #4ade80; border-color: rgba(34, 197, 94, 0.3);">💰 LIVE BUDGET</span>
+        <h3>Event Budget Tracker</h3>
+      </div>
+      <div class="drawer-actions">
+        <div class="currency-toggle" id="currency-toggle">
+          <button class="curr-btn active" data-currency="USD">USD ($)</button>
+          <button class="curr-btn" data-currency="INR">INR (₹)</button>
+        </div>
+        <button id="btn-close-budget" class="btn-close">&times;</button>
+      </div>
+    </div>
+
+    <div class="budget-body">
+      <!-- Total Hero Card -->
+      <div class="budget-hero-card">
+        <div class="budget-hero-top">
+          <span class="hero-label">TOTAL ESTIMATED VENUE BUDGET</span>
+          <span id="budget-delta-badge" class="budget-delta-badge neutral">Active</span>
+        </div>
+        <div class="budget-hero-amount" id="budget-hero-total">$18,450</div>
+        <div class="budget-hero-sub" id="budget-hero-sub">40 Tables • 400 Chairs • Stage & Mandap • Chandeliers</div>
+      </div>
+
+      <!-- Quick Actions -->
+      <div class="budget-quick-actions">
+        <button id="btn-copy-budget-quote" class="btn btn-xs btn-secondary">
+          📋 Copy Itemized Quote
+        </button>
+        <button id="btn-reset-budget-view" class="btn btn-xs btn-secondary">
+          🔄 Recalculate
+        </button>
+      </div>
+
+      <!-- Dynamic Itemized Breakdown Categories -->
+      <div class="budget-categories-list" id="budget-categories-list">
+        <!-- Dynamically rendered category cards -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Conversational AI Prompt Dock -->
+  <div class="ai-prompt-dock">
+    <!-- Quick Voice / Edit Suggestion Chips -->
+    <div class="prompt-chips-bar">
+      <span class="chips-title">💡 Quick Edits & Archetypes:</span>
+      <button class="chip" style="background: rgba(99, 102, 241, 0.2); border-color: rgba(99, 102, 241, 0.5); color: #c7d2fe;" data-edit="3D diorama of a modern open-plan office. Grey concrete walls, polished wood flooring. Include scaled items LxWxH cm Workstation desks 140x70x75 with ergonomic chairs 60x60x110, glass partition wall 300x2x250, indoor fountain 100x100x180 in corner, portable AC unit 35x35x75, round meeting table 120 dia x75 with 4 chairs 55x55x90. Add pendant lights, potted plants, large windows.">
+        🏢 Modern Office Diorama (Scaled cm)
+      </button>
+      <button class="chip" data-edit="Grand opulent Neoclassical wedding banquet hall 40m L x 30m W x 8m H with 40 banquet tables, 400 gold chiavari chairs, stage, and chandeliers">
+        🏛️ Neoclassical Banquet Hall
+      </button>
+      <button class="chip" data-edit="change curtains to emerald green">
+        🟢 Curtains: Emerald
+      </button>
+      <button class="chip" data-edit="change tablecloth to black velvet with gold chairs">
+        🖤 Black & Gold Tables
+      </button>
+      <button class="chip" data-edit="change chandeliers to modern gold rings design">
+        💫 Ring Chandeliers
+      </button>
+      <button class="chip" data-edit="change floor to dark polished walnut wood">
+        🪵 Dark Wood Floor
+      </button>
+    </div>
+
+    <!-- 💡 Dynamic Proactive AI Suggestions Bar -->
+    <div id="ai-suggestions-container" class="ai-suggestions-container">
+      <div class="suggestions-header">
+        <span class="suggestions-tag">✨ AI PROACTIVE DESIGN & SPATIAL SUGGESTIONS</span>
+        <span class="suggestions-hint">Click any suggestion to instantly apply changes to 3D Scene & Live JSON</span>
+      </div>
+      <div id="ai-suggestions-list" class="ai-suggestions-list">
+        <!-- Dynamically rendered suggestion chips -->
+      </div>
+    </div>
+
+    <!-- Main Prompt Input Box -->
+    <div class="prompt-input-container">
+      <div class="sparkle-icon">✨</div>
+      <textarea id="ai-prompt-input" rows="2" placeholder="Type ANY instruction in English/Hindi (e.g. 'curtains ko emerald green kar do aur stage thoda aage move karo', 'make royal gold chairs with crimson velvet', 'radial layout for tables')..."></textarea>
+      <button id="btn-generate-3d" class="btn-ai-generate">
+        <span class="btn-icon">⚡</span>
+        <span class="btn-text">Apply Prompt</span>
+      </button>
+    </div>
+
+    <!-- AI Notification Toast / Action Feedback -->
+    <div id="ai-action-toast" class="ai-action-toast hidden">
+      <span class="toast-icon">⚡</span>
+      <span id="toast-message">AI Applied: Curtains changed to Emerald Green</span>
+    </div>
+  </div>
+
+  <!-- Generating HUD Animation Overlay -->
+  <div id="generating-hud" class="generating-hud hidden">
+    <div class="hud-spinner"></div>
+    <div class="hud-text">
+      <h3 id="hud-status-title">Processing Conversational Prompt...</h3>
+      <p id="hud-status-sub">Applying real-time delta updates to 3D materials and scene graph</p>
+    </div>
+    
+    <!-- Dynamic Deconstructed Node Pipeline Visualizer -->
+    <div id="hud-nodes-container" class="hud-nodes-container hidden">
+      <div class="hud-node-chip">
+        <span class="node-icon">🎯</span>
+        <span class="node-label">Target:</span>
+        <strong id="hud-node-target-val">-</strong>
+      </div>
+      <div class="hud-node-chip">
+        <span class="node-icon">🏛️</span>
+        <span class="node-label">Style:</span>
+        <strong id="hud-node-style-val">-</strong>
+      </div>
+      <div class="hud-node-chip">
+        <span class="node-icon">🎨</span>
+        <span class="node-label">Materials:</span>
+        <strong id="hud-node-mat-val">-</strong>
+      </div>
+      <div class="hud-node-chip">
+        <span class="node-icon">📐</span>
+        <span class="node-label">Geometry:</span>
+        <strong id="hud-node-geom-val">-</strong>
+      </div>
+    </div>
+
+    <div id="hud-assembled-preview" class="hud-assembled-preview hidden">
+      <span class="badge-mini">⚡ SYNTHESIZED TRELLIS PROMPT</span>
+      <p id="hud-assembled-text">-</p>
+    </div>
+
+    <div class="hud-progress-bar">
+      <div class="hud-progress-fill" id="hud-progress-fill"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
