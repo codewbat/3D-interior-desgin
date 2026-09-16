@@ -152,9 +152,37 @@ def extract_prompt_nodes_with_groq(prompt_text, target_hint=None, current_scene_
                 "    \"has_buffet_table\": true | false | null,\n"
                 "    \"chairs_per_table\": 20 | null,\n"
                 "    \"table_radius\": 2.6 | null,\n"
+                "    \"stage_width\": 12.0 | null,\n"
+                "    \"stage_depth\": 6.0 | null,\n"
+                "    \"budget_target\": 12000 | null,\n"
+                "    \"budget_currency\": \"USD\" | \"INR\" | null,\n"
+                "    \"budget_action\": \"auto_adjust\" | \"fit_to_budget\" | \"luxury_upgrade\" | null,\n"
+                "    \"protected_categories\": [\"chairs\" | \"tables\" | \"stage\" | \"lighting\" | \"walkway\"] | null,\n"
+                "    \"category_budgets\": { \"seating\": 5000, \"stage_decor\": 4000, \"lighting_walkway\": 3000 } | null,\n"
                 "    \"tables_positions\": [ { \"id\": 1, \"x\": -7.5, \"y\": 0, \"z\": 1.0 }, { \"id\": 2, \"x\": 7.5, \"y\": 0, \"z\": 1.0 } ] | null,\n"
                 "    \"tables_pattern\": \"dual_wing\" | \"radial_ring\" | \"honeycomb\" | \"dancefloor\" | null\n"
                 "  },\n"
+                "  \"clarification_needed\": true | false,\n"
+                "  \"tradeoff_options\": [\n"
+                "    {\n"
+                "      \"id\": \"capacity\",\n"
+                "      \"title\": \"👥 Max Guest Capacity\",\n"
+                "      \"description\": \"Preserve dining tables and chair counts; streamline stage and lighting decor.\",\n"
+                "      \"strategy\": \"capacity_priority\"\n"
+                "    },\n"
+                "    {\n"
+                "      \"id\": \"luxury\",\n"
+                "      \"title\": \"💎 Luxury Aesthetic\",\n"
+                "      \"description\": \"Preserve Gold Leaf chairs and opulent fabrics; compact table count.\",\n"
+                "      \"strategy\": \"luxury_priority\"\n"
+                "    },\n"
+                "    {\n"
+                "      \"id\": \"balanced\",\n"
+                "      \"title\": \"⚖️ Balanced Smart Fit\",\n"
+                "      \"description\": \"Balanced cuts across seating density and stage decor.\",\n"
+                "      \"strategy\": \"balanced\"\n"
+                "    }\n"
+                "  ],\n"
                 "  \"ai_suggestions\": [\n"
                 "    {\n"
                 "      \"id\": \"sugg_1\",\n"
@@ -313,9 +341,87 @@ def heuristic_node_extractor(prompt_text, target_hint=None, current_scene_state=
         "has_buffet_table": None,
         "chairs_per_table": None,
         "table_radius": None,
+        "stage_width": None,
+        "stage_depth": None,
+        "budget_target": None,
+        "budget_currency": None,
+        "budget_action": None,
         "tables_positions": None,
         "tables_pattern": None
     }
+
+    # 💰 Dynamic Budget Extraction
+    if any(k in lower for k in ["rs", "rupee", "rupees", "inr", "lakh", "lac", "₹"]):
+        scene_edits["budget_currency"] = "INR"
+    elif any(k in lower for k in ["$", "dollar", "dollars", "usd"]):
+        scene_edits["budget_currency"] = "USD"
+    else:
+        scene_edits["budget_currency"] = "USD"
+
+    b_match = re.search(r'(?:budget|bajat|lagat)\s*(?:is|hai|of|around|approx|me|mein|h)?\s*[:=]?\s*[\$₹rs\.]*\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*(k|thousand|lakh|lac|cr|crore|dollar|dollars|rupee|rupees)?', lower)
+    if not b_match:
+        b_match = re.search(r'[\$₹rs\.]*\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*(k|thousand|lakh|lac|cr|crore|dollar|dollars|rupee|rupees)?\s*(?:dollar|dollars|rupee|rupees)?\s*(?:ka\s*)?(?:budget|bajat|lagat)', lower)
+    if not b_match:
+        b_match = re.search(r'(?:under|within|upto|max)\s*[\$₹rs\.]*\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*(k|thousand|lakh|lac)?', lower)
+
+    if b_match:
+        try:
+            val_str = b_match.group(1).replace(",", "")
+            unit = (b_match.group(2) or "").lower()
+            val = float(val_str)
+            if unit in ["k", "thousand"]: val *= 1000
+            elif unit in ["lakh", "lac"]:
+                val *= 100000
+                scene_edits["budget_currency"] = "INR"
+            elif unit in ["cr", "crore"]:
+                val *= 10000000
+                scene_edits["budget_currency"] = "INR"
+            scene_edits["budget_target"] = val
+            scene_edits["budget_action"] = "auto_adjust"
+        except Exception:
+            pass
+
+    if any(k in lower for k in ["adjust", "manage", "fit", "balance", "kam karo", "ghatao", "sasta", "optimize", "budget me"]):
+        scene_edits["budget_action"] = "auto_adjust"
+
+    # 🔒 Protected Categories Extraction
+    protected_cats = []
+    if any(k in lower for k in ["chair", "kursi", "kursiya"]) and any(w in lower for w in ["protect", "lock", "gold hi", "mat badlo", "same rehne do", "change mat karo", "chhedna mat", "kam mat"]):
+        protected_cats.append("chairs")
+    if any(k in lower for k in ["stage", "mandap"]) and any(w in lower for w in ["protect", "lock", "touch mat karo", "same rehne do", "change mat karo", "chhedna mat"]):
+        protected_cats.append("stage")
+    if any(k in lower for k in ["table", "tables"]) and any(w in lower for w in ["protect", "lock", "kam mat karo", "same rehne do"]):
+        protected_cats.append("tables")
+    if any(k in lower for k in ["light", "chandelier", "jhumer"]) and any(w in lower for w in ["protect", "lock", "same rehne do"]):
+        protected_cats.append("lighting")
+    if any(k in lower for k in ["walkway", "aisle", "carpet", "runner"]) and any(w in lower for w in ["protect", "lock", "same rehne do"]):
+        protected_cats.append("walkway")
+    if protected_cats:
+        scene_edits["protected_categories"] = protected_cats
+
+    # Dimension extractions
+    r_match = re.search(r'table\s*(?:radius|size|dimension|diame?ter)?\s*(?:ko|of|is|equals)?\s*(\d+(?:\.\d+)?)\s*(?:m|meter|meters)?', lower)
+    if r_match:
+        try:
+            r_val = float(r_match.group(1))
+            if 0.4 <= r_val <= 4.0:
+                scene_edits["table_radius"] = r_val
+        except Exception:
+            pass
+
+    sw_match = re.search(r'stage\s*(?:width|chaudai)?\s*(?:is|ko|equals)?\s*(\d+(?:\.\d+)?)\s*(?:m|meter)?', lower)
+    if sw_match:
+        try:
+            scene_edits["stage_width"] = float(sw_match.group(1))
+        except Exception:
+            pass
+
+    sd_match = re.search(r'stage\s*(?:depth|length|lamba?i)?\s*(?:is|ko|equals)?\s*(\d+(?:\.\d+)?)\s*(?:m|meter)?', lower)
+    if sd_match:
+        try:
+            scene_edits["stage_depth"] = float(sd_match.group(1))
+        except Exception:
+            pass
 
     if "office" in lower or "workstation" in lower:
         scene_edits["archetype"] = "modern_office"
@@ -570,8 +676,129 @@ def heuristic_node_extractor(prompt_text, target_hint=None, current_scene_state=
         },
         "assembled_trellis_prompt": assembled,
         "scene_edits": scene_edits,
+        "clarification_needed": bool(scene_edits.get("budget_target") and scene_edits.get("budget_target") <= 15000),
+        "tradeoff_options": [
+            {
+                "id": "capacity",
+                "title": "👥 Max Guest Capacity",
+                "description": "Preserve dining tables and chair counts; streamline stage and lighting decor.",
+                "strategy": "capacity_priority"
+            },
+            {
+                "id": "luxury",
+                "title": "💎 Luxury Aesthetic",
+                "description": "Preserve Gold Leaf chairs and opulent fabrics; compact table count.",
+                "strategy": "luxury_priority"
+            },
+            {
+                "id": "balanced",
+                "title": "⚖️ Balanced Smart Fit",
+                "description": "Balanced cuts across seating density and stage decor.",
+                "strategy": "balanced"
+            }
+        ],
         "ai_suggestions": ai_suggestions,
         "summary": f"Target: {target.upper()} | Style: {style} | Colors & Spatial Updates Applied"
+    }
+
+# ==============================================================================
+# 💡 GROQ LLM DYNAMIC TRADE-OFF STRATEGY GENERATOR
+# ==============================================================================
+def generate_ai_tradeoffs_with_groq(target_budget, currency, current_scene_state):
+    global GROQ_API_KEY
+    current_scene_state = current_scene_state or {}
+    tables_count = current_scene_state.get("tables", {}).get("count", 40)
+    chairs_per_table = current_scene_state.get("chairs", {}).get("countPerTable", 10)
+    total_guests = tables_count * chairs_per_table
+    theme = current_scene_state.get("theme", "Grand Banquet")
+    curtain_color = current_scene_state.get("stage", {}).get("curtainColor", 0x721121)
+
+    if GROQ_API_KEY:
+        try:
+            from groq import Groq
+            client = Groq(api_key=GROQ_API_KEY)
+            system_instruction = (
+                "You are an expert AI Event Budget Architect and 3D Spatial Venue Designer.\n"
+                "The user has a 3D Banquet Hall venue and wants 3 dynamic, differentiated Trade-Off paths to optimize their target budget.\n"
+                "Return a JSON object with 'plans' containing an array of 3 objects:\n"
+                "1. 'capacity' (Plan A: Max Seating): 100% guest capacity (all tables and chairs) preserved. Streamlines linen fabrics and ambient lighting for a budget-friendly price.\n"
+                "2. 'luxury' (Plan B: Luxury Aesthetics): VIP 1.8m banquet tables, heavy gold brocade zari draping, 7x cascading crystal chandeliers, and a 3-piece Maharaja throne.\n"
+                "3. 'balanced' (Plan C: Balanced Fit): Pleated silk wraps, gold chiavari chairs, 5x cascading chandeliers, and double imperial thrones.\n"
+                "For each plan, provide:\n"
+                "- id: 'capacity' | 'luxury' | 'balanced'\n"
+                "- title: string e.g. '👥 Plan A: Max Seating'\n"
+                "- badge: string e.g. 'CAPACITY FIRST' | 'LUXURY FIRST' | 'RECOMMENDED'\n"
+                "- desc: A dynamic, highly specific 1-2 sentence rationale describing the exact trade-off tailored to the venue's guest count and fabrics.\n"
+                "- color_template: 'blush_rose_pearl' | 'royal_crimson_gold' | 'sapphire_silver_elegance' | 'emerald_champagne_brass' | 'vedic_saffron_marigold' | 'midnight_onyx_gold'\n"
+                "- ai_highlights: Array of 3 bullet points with specific strategic advice.\n"
+            )
+            user_msg = f"Venue Scenario: {total_guests} guests across {tables_count} tables. Target Budget: {target_budget} {currency}. Theme: {theme}. Curtain color: {curtain_color}."
+            
+            model_candidates = ["groq/compound-mini", "groq/compound"]
+            for m in model_candidates:
+                try:
+                    resp = client.chat.completions.create(
+                        model=m,
+                        messages=[
+                            {"role": "system", "content": system_instruction},
+                            {"role": "user", "content": user_msg}
+                        ],
+                        temperature=0.3,
+                        max_tokens=900
+                    )
+                    content = resp.choices[0].message.content.strip()
+                    if "```" in content:
+                        content = re.sub(r"^```(?:json)?\s*", "", content, flags=re.IGNORECASE)
+                        content = re.sub(r"\s*```$", "", content)
+                    parsed = json.loads(content[content.find('{'):content.rfind('}')+1])
+                    if "plans" in parsed and len(parsed["plans"]) >= 3:
+                        print(f"[GROQ AI TRADEOFFS] Successfully generated 3 dynamic plans via {m}", flush=True)
+                        return parsed
+                except Exception as model_err:
+                    print(f"[GROQ TRADEOFF] Model {m} error: {model_err}", flush=True)
+        except Exception as e:
+            print(f"[GROQ TRADEOFF HANDLER ERROR] {e}", flush=True)
+
+    # Context-aware dynamic heuristic fallback if Groq API is unavailable
+    return {
+        "plans": [
+            {
+                "id": "capacity",
+                "title": "👥 Plan A: Max Seating",
+                "badge": "CAPACITY FIRST",
+                "desc": f"AI Strategy: Preserves 100% seating for all {total_guests} guests ({tables_count} tables). Breathable Cotton Linen wraps ($8/table), Chrome Silver chairs ($35), and 3x LED Modern Rings ($960).",
+                "color_template": "blush_rose_pearl",
+                "ai_highlights": [
+                    f"Guarantees 100% capacity for {total_guests} guests without dropping a single table",
+                    "Crisp linen fabrics reduce per-table dressing cost by 80%",
+                    "Ambient LED fixtures maintain warm illumination at low wattage"
+                ]
+            },
+            {
+                "id": "luxury",
+                "title": "💎 Plan B: Luxury Aesthetics",
+                "badge": "LUXURY FIRST",
+                "desc": f"AI Strategy: VIP 1.8m Executive tables for all {total_guests} guests with Gold Brocade Zari ($48), 7x Cascading Crystal chandeliers ($3,150), and 3-Piece Maharaja Throne ($950).",
+                "color_template": "royal_crimson_gold",
+                "ai_highlights": [
+                    "Opulent 7x cascading crystal chandeliers across cathedral ceiling",
+                    "Handwoven Gold Brocade Zari table draping for royal ambiance",
+                    "3-Piece Imperial Maharaja Throne focal point on stage"
+                ]
+            },
+            {
+                "id": "balanced",
+                "title": "⚖️ Plan C: Balanced Fit",
+                "badge": "RECOMMENDED",
+                "desc": f"AI Strategy: Balanced elegance for {total_guests} guests: Pleated Silk wraps ($18), Gold Chiavari chairs ($52), 5x Cascading Chandeliers ($2,250), and Double Imperial Thrones ($720).",
+                "color_template": "sapphire_silver_elegance",
+                "ai_highlights": [
+                    "Pleated Silk wraps deliver premium sheen at a sensible cost",
+                    "5x Cascading Crystal chandeliers provide balanced grandeur",
+                    "Double Imperial Thrones preserve royal stage elevation"
+                ]
+            }
+        ]
     }
 
 # ==============================================================================
@@ -579,6 +806,16 @@ def heuristic_node_extractor(prompt_text, target_hint=None, current_scene_state=
 # ==============================================================================
 class TrellisAPIHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/api/items-database":
+            db_path = os.path.join(BASE_DIR, "items_database.json")
+            if os.path.exists(db_path):
+                with open(db_path, "r", encoding="utf-8") as f:
+                    db_data = json.load(f)
+                self.send_json_response(db_data)
+            else:
+                self.send_json_response({"status": "error", "message": "Database not found"}, 404)
+            return
+
         if self.path == "/api/groq-status":
             global GROQ_API_KEY
             self.send_json_response({
@@ -625,6 +862,18 @@ class TrellisAPIHandler(SimpleHTTPRequestHandler):
 
             print(f"\n[GROQ AI ANALYSIS] Analyzing prompt & positions: '{prompt}'...", flush=True)
             result = extract_prompt_nodes_with_groq(prompt, target_hint, current_scene)
+            self.send_json_response({
+                "status": "success",
+                "data": result
+            })
+            return
+
+        elif self.path == "/api/ai-tradeoffs":
+            target_budget = float(data.get("target_budget", 20000))
+            currency = data.get("currency", "USD")
+            current_scene = data.get("current_scene_state", {})
+            print(f"\n[GROQ AI TRADEOFFS] Generating dynamic trade-off plans for budget: {target_budget} {currency}...", flush=True)
+            result = generate_ai_tradeoffs_with_groq(target_budget, currency, current_scene)
             self.send_json_response({
                 "status": "success",
                 "data": result

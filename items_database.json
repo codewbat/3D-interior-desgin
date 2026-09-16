@@ -1,0 +1,558 @@
+{
+  "version": "2.1.0",
+  "currency_rates": {
+    "USD": 1.0,
+    "INR": 83.0
+  },
+  "default_category_split": {
+    "banquet_hall": {
+      "seating": 0.45,
+      "stage_decor": 0.35,
+      "lighting_walkway": 0.20
+    },
+    "modern_office": {
+      "workstations": 0.50,
+      "partitions_decor": 0.30,
+      "seating": 0.20
+    }
+  },
+  "categories": [
+    { "id": "tables", "name": "Tables & Dining", "icon": "🍽️", "group": "seating" },
+    { "id": "chairs", "name": "Chairs & Seating", "icon": "🪑", "group": "seating" },
+    { "id": "stage", "name": "Stage, Platform & Curtains", "icon": "👑", "group": "stage_decor" },
+    { "id": "decor", "name": "Floral Decor & Centerpieces", "icon": "🌸", "group": "stage_decor" },
+    { "id": "lighting", "name": "Chandeliers & Lighting", "icon": "✨", "group": "lighting_walkway" },
+    { "id": "walkway", "name": "Walkway & Flooring", "icon": "🚶", "group": "lighting_walkway" },
+    { "id": "buffet", "name": "Buffet & Catering Stations", "icon": "🍲", "group": "stage_decor" },
+    { "id": "office", "name": "Office Furniture & Partitions", "icon": "🏢", "group": "workstations" }
+  ],
+  "items": {
+    "table_banquet_round": {
+      "id": "table_banquet_round",
+      "name": "Round Banquet Table",
+      "category": "tables",
+      "priority": "essential",
+      "theme_tags": ["royal_luxury", "traditional_wedding", "modern_minimalist"],
+      "min_guest_count": 4,
+      "max_guest_count": 18,
+      "shape": "round",
+      "description": "Premium round banquet dining table with pleated cloth and gold rim trim. Dynamic pricing scales with surface area.",
+      "default_dimensions": {
+        "radius": 0.9,
+        "diameter": 1.8,
+        "height": 0.76,
+        "unit": "meters"
+      },
+      "dimension_constraints": {
+        "radius": { "min": 0.65, "max": 2.8, "step": 0.05, "default": 0.9 },
+        "height": { "min": 0.72, "max": 0.85, "step": 0.02, "default": 0.76 }
+      },
+      "dimension_variants": [
+        { "id": "compact", "name": "Compact Bistro (0.65m radius / 1.3m dia)", "radius": 0.65, "recommended_chairs": 4 },
+        { "id": "standard", "name": "Standard Banquet (0.9m radius / 1.8m dia)", "radius": 0.9, "recommended_chairs": 8 },
+        { "id": "executive", "name": "Executive Banquet (1.8m radius / 3.6m dia)", "radius": 1.8, "recommended_chairs": 12 },
+        { "id": "imperial", "name": "Grand Imperial (2.6m radius / 5.2m dia)", "radius": 2.6, "recommended_chairs": 18 }
+      ],
+      "pricing": {
+        "base_price_usd": 65.0,
+        "area_rate_usd_per_sqm": 35.0,
+        "formula": "base_price + (Math.PI * radius * radius * area_rate) + material_addon + centerpiece_addon",
+        "material_addons_usd": {
+          "ivory_silk": 0.0,
+          "burgundy_velvet": 18.0,
+          "black_velvet": 22.0,
+          "navy_blue": 18.0,
+          "emerald_green": 20.0,
+          "gold_brocade": 35.0,
+          "dark_marble": 55.0
+        },
+        "centerpiece_addon_usd": 30.0
+      },
+      "downgrade_path": {
+        "materials": ["gold_brocade", "dark_marble", "black_velvet", "emerald_green", "burgundy_velvet", "navy_blue", "ivory_silk"],
+        "radii": [2.6, 1.8, 1.2, 0.9, 0.8, 0.65]
+      }
+    },
+    "table_banquet_rect": {
+      "id": "table_banquet_rect",
+      "name": "Rectangular Banquet Table",
+      "category": "tables",
+      "priority": "essential",
+      "theme_tags": ["royal_luxury", "modern_minimalist"],
+      "min_guest_count": 6,
+      "max_guest_count": 14,
+      "shape": "rectangular",
+      "description": "Executive rectangular dining or conference table.",
+      "default_dimensions": {
+        "width": 2.4,
+        "depth": 1.2,
+        "height": 0.76,
+        "unit": "meters"
+      },
+      "dimension_constraints": {
+        "width": { "min": 1.8, "max": 6.0, "step": 0.2, "default": 2.4 },
+        "depth": { "min": 0.9, "max": 2.2, "step": 0.1, "default": 1.2 },
+        "height": { "min": 0.72, "max": 0.85, "step": 0.02, "default": 0.76 }
+      },
+      "pricing": {
+        "base_price_usd": 80.0,
+        "area_rate_usd_per_sqm": 38.0,
+        "formula": "base_price + (width * depth * area_rate) + material_addon",
+        "material_addons_usd": {
+          "ivory_silk": 0.0,
+          "black_velvet": 25.0,
+          "gold_brocade": 40.0,
+          "dark_marble": 70.0
+        }
+      },
+      "downgrade_path": {
+        "materials": ["dark_marble", "gold_brocade", "black_velvet", "ivory_silk"],
+        "widths": [3.6, 2.8, 2.4, 1.8]
+      }
+    },
+    "chair_chiavari": {
+      "id": "chair_chiavari",
+      "name": "Chiavari Banquet Chair",
+      "category": "chairs",
+      "priority": "essential",
+      "theme_tags": ["royal_luxury", "traditional_wedding"],
+      "style": "chiavari",
+      "description": "Classic Neoclassical wedding banquet chair with carved spindles and padded velvet cushion.",
+      "default_dimensions": {
+        "width": 0.42,
+        "depth": 0.45,
+        "height": 0.92,
+        "unit": "meters"
+      },
+      "pricing": {
+        "base_price_usd": 35.0,
+        "frame_finish_addons_usd": {
+          "gold_leaf": 12.0,
+          "chrome": 6.0,
+          "black_onyx": 0.0,
+          "mahogany_wood": 8.0
+        },
+        "cushion_fabric_addons_usd": {
+          "standard": 0.0,
+          "velvet": 5.0,
+          "silk": 8.0
+        }
+      },
+      "downgrade_path": {
+        "frames": ["gold_leaf", "chrome", "black_onyx"],
+        "cushions": ["silk", "velvet", "standard"],
+        "density_per_table": [10, 8, 6, 4]
+      }
+    },
+    "chair_royal_armchair": {
+      "id": "chair_royal_armchair",
+      "name": "Royal Velvet Armchair",
+      "category": "chairs",
+      "priority": "luxury_addon",
+      "theme_tags": ["royal_luxury"],
+      "style": "velvet_armchair",
+      "description": "Luxurious padded dining armchair with curved shell back and arm support.",
+      "default_dimensions": {
+        "width": 0.58,
+        "depth": 0.55,
+        "height": 0.96,
+        "unit": "meters"
+      },
+      "pricing": {
+        "base_price_usd": 75.0,
+        "frame_finish_addons_usd": {
+          "gold_leaf": 18.0,
+          "chrome": 10.0
+        }
+      },
+      "downgrade_path": {
+        "fallback_model": "chair_chiavari"
+      }
+    },
+    "chair_crossback": {
+      "id": "chair_crossback",
+      "name": "French Artisan Crossback Chair",
+      "category": "chairs",
+      "priority": "essential",
+      "theme_tags": ["rustic_boho", "vintage_chic"],
+      "style": "crossback",
+      "description": "Rustic French bistro wooden crossback chair with natural rattan cushion.",
+      "default_dimensions": {
+        "width": 0.46,
+        "depth": 0.48,
+        "height": 0.88,
+        "unit": "meters"
+      },
+      "pricing": {
+        "base_price_usd": 55.0
+      }
+    },
+    "chair_modern_dining": {
+      "id": "chair_modern_dining",
+      "name": "Modern Minimalist Dining Chair",
+      "category": "chairs",
+      "priority": "essential",
+      "theme_tags": ["modern_minimalist", "contemporary"],
+      "style": "modern_dining",
+      "description": "Contemporary sleek chair with tapered metallic legs and leatherette finish.",
+      "default_dimensions": {
+        "width": 0.48,
+        "depth": 0.50,
+        "height": 0.86,
+        "unit": "meters"
+      },
+      "pricing": {
+        "base_price_usd": 48.0
+      }
+    },
+    "stage_platform": {
+      "id": "stage_platform",
+      "name": "Stage Platform & Mandap Riser",
+      "category": "stage",
+      "priority": "essential",
+      "theme_tags": ["royal_luxury", "traditional_wedding"],
+      "min_guest_count": 50,
+      "max_guest_count": 800,
+      "description": "Elevated wooden platform with front apron steps and gold rim trim. Price scales with platform area.",
+      "default_dimensions": {
+        "width": 12.0,
+        "depth": 6.0,
+        "height": 0.65,
+        "shape": "curved_front",
+        "unit": "meters"
+      },
+      "dimension_constraints": {
+        "width": { "min": 6.0, "max": 18.0, "step": 1.0, "default": 12.0 },
+        "depth": { "min": 3.0, "max": 8.0, "step": 0.5, "default": 6.0 },
+        "height": { "min": 0.3, "max": 1.2, "step": 0.05, "default": 0.65 }
+      },
+      "pricing": {
+        "base_setup_usd": 450.0,
+        "area_rate_usd_per_sqm": 42.0,
+        "formula": "base_setup + (width * depth * area_rate) + shape_addon",
+        "shape_addons_usd": {
+          "rectangular": 0.0,
+          "curved_front": 180.0,
+          "tiered_oval": 320.0
+        }
+      },
+      "downgrade_path": {
+        "footprints": [
+          { "width": 12.0, "depth": 6.0 },
+          { "width": 10.0, "depth": 5.0 },
+          { "width": 8.0, "depth": 4.0 },
+          { "width": 6.0, "depth": 3.0 }
+        ],
+        "shapes": ["tiered_oval", "curved_front", "rectangular"]
+      }
+    },
+    "stage_curtains": {
+      "id": "stage_curtains",
+      "name": "Velvet Stage Backdrop & Swag Valance",
+      "category": "stage",
+      "priority": "essential",
+      "theme_tags": ["royal_luxury", "traditional_wedding"],
+      "description": "Imperial velvet stage drapery with gold tiebacks, swag valance, and sheer overlays. Scaled with curtain drop height.",
+      "default_dimensions": {
+        "length": 6.5,
+        "width": 12.0,
+        "unit": "meters"
+      },
+      "dimension_constraints": {
+        "length": { "min": 3.0, "max": 8.0, "step": 0.5, "default": 6.5 }
+      },
+      "pricing": {
+        "base_price_usd": 300.0,
+        "rate_per_meter_drop_usd": 65.0,
+        "formula": "base_price + (length * rate_per_meter_drop)"
+      },
+      "downgrade_path": {
+        "lengths": [6.5, 5.5, 4.5, 3.5, 3.0]
+      }
+    },
+    "stage_maharaja_sofa": {
+      "id": "stage_maharaja_sofa",
+      "name": "Royal Maharaja Throne & Sofa Set",
+      "category": "stage",
+      "priority": "luxury_addon",
+      "theme_tags": ["royal_luxury", "traditional_wedding"],
+      "description": "Opulent hand-carved gold leaf royal set with tufted silk cushions, gold filigree crowns, and bolster pillows.",
+      "variants": [
+        { "id": "single_loveseat", "name": "Central Grand Loveseat (2.4m)", "sofa_count": 1, "price_usd": 480.0 },
+        { "id": "royal_pair", "name": "Loveseat + 1 Flanking Throne Chair", "sofa_count": 2, "price_usd": 720.0 },
+        { "id": "imperial_trio", "name": "Loveseat + 2 Flanking Throne Chairs (3-Piece Set)", "sofa_count": 3, "price_usd": 950.0 }
+      ],
+      "pricing": {
+        "unit_prices_usd": {
+          "1": 480.0,
+          "2": 720.0,
+          "3": 950.0
+        }
+      },
+      "downgrade_path": {
+        "counts": [3, 2, 1]
+      }
+    },
+    "stage_floral_decor": {
+      "id": "stage_floral_decor",
+      "name": "Stage Floral Arch & Installations",
+      "category": "decor",
+      "priority": "luxury_addon",
+      "theme_tags": ["royal_luxury", "traditional_wedding"],
+      "description": "Lush fresh floral arrangements and architectural arches.",
+      "variants": [
+        { "id": "monumental_circle", "name": "Monumental Floral Ring (3.2m Golden Torus)", "price_usd": 650.0 },
+        { "id": "double_corinthian_arch", "name": "Double Corinthian Grand Floral Arch", "price_usd": 850.0 },
+        { "id": "floral_canopy", "name": "Imperial 4-Pillar Floral Mandap Canopy", "price_usd": 1400.0 }
+      ],
+      "flower_type_modifiers_usd": {
+        "white_roses_hydrangea": 0.0,
+        "red_roses_orchid": 120.0,
+        "marigold_jasmine": -80.0,
+        "blush_peony": 180.0,
+        "lotus": 140.0
+      },
+      "downgrade_path": {
+        "arches": ["floral_canopy", "double_corinthian_arch", "monumental_circle"]
+      }
+    },
+    "chandelier_cascading": {
+      "id": "chandelier_cascading",
+      "name": "Imperial Cascading Crystal Chandelier (Jhumer)",
+      "category": "lighting",
+      "priority": "luxury_addon",
+      "theme_tags": ["royal_luxury"],
+      "style": "cascading",
+      "description": "Multi-tier sparkling crystal chandelier with gold armatures and 2700K warm incandescent glow.",
+      "default_dimensions": {
+        "diameter": 1.6,
+        "height": 1.8,
+        "unit": "meters"
+      },
+      "pricing": {
+        "unit_price_usd": 450.0
+      },
+      "downgrade_path": {
+        "styles": ["cascading", "modern_rings", "sputnik", "lantern"],
+        "counts": [5, 4, 3, 2, 1]
+      }
+    },
+    "chandelier_modern_rings": {
+      "id": "chandelier_modern_rings",
+      "name": "Modern Geometric Ring Chandelier",
+      "category": "lighting",
+      "priority": "luxury_addon",
+      "theme_tags": ["modern_minimalist"],
+      "style": "modern_rings",
+      "description": "Interlocking brushed gold LED halo hoops with minimalist luxury aesthetics.",
+      "default_dimensions": {
+        "diameter": 1.4,
+        "height": 1.2,
+        "unit": "meters"
+      },
+      "pricing": {
+        "unit_price_usd": 320.0
+      }
+    },
+    "chandelier_sputnik": {
+      "id": "chandelier_sputnik",
+      "name": "Sputnik Brass Starburst Chandelier",
+      "category": "lighting",
+      "priority": "luxury_addon",
+      "theme_tags": ["mid_century"],
+      "style": "sputnik",
+      "description": "Mid-century brass starburst with exposed globe filaments.",
+      "pricing": {
+        "unit_price_usd": 260.0
+      }
+    },
+    "chandelier_lantern": {
+      "id": "chandelier_lantern",
+      "name": "Gothic Glass & Wrought Iron Lantern",
+      "category": "lighting",
+      "priority": "luxury_addon",
+      "theme_tags": ["vintage_chic"],
+      "style": "lantern",
+      "pricing": {
+        "unit_price_usd": 190.0
+      }
+    },
+    "walkway_runner": {
+      "id": "walkway_runner",
+      "name": "Central Grand Aisle Walkway",
+      "category": "walkway",
+      "priority": "essential",
+      "theme_tags": ["royal_luxury", "traditional_wedding"],
+      "description": "Center aisle runway with polished gold borders and decorative runners.",
+      "default_dimensions": {
+        "width": 4.0,
+        "length": 32.0,
+        "unit": "meters"
+      },
+      "dimension_constraints": {
+        "width": { "min": 1.5, "max": 6.0, "step": 0.5, "default": 4.0 }
+      },
+      "pricing": {
+        "formula": "width * length * rate_per_sqm",
+        "material_rates_usd_per_sqm": {
+          "red_carpet": 22.0,
+          "black_marble_gold_inlay": 55.0,
+          "wood_runner": 36.0
+        }
+      },
+      "downgrade_path": {
+        "materials": ["black_marble_gold_inlay", "wood_runner", "red_carpet"],
+        "widths": [4.0, 3.0, 2.5, 2.0, 1.5]
+      }
+    },
+    "buffet_station": {
+      "id": "buffet_station",
+      "name": "Gourmet Buffet Catering Station",
+      "category": "buffet",
+      "priority": "luxury_addon",
+      "theme_tags": ["royal_luxury"],
+      "description": "Elevated food display station with silver chafing dishes and pleated skirting.",
+      "default_dimensions": {
+        "width": 4.0,
+        "depth": 1.2,
+        "height": 0.9,
+        "unit": "meters"
+      },
+      "pricing": {
+        "unit_price_usd": 580.0
+      }
+    },
+    "office_workstation_desk": {
+      "id": "office_workstation_desk",
+      "name": "Modular Office Workstation Desk",
+      "category": "office",
+      "priority": "essential",
+      "theme_tags": ["corporate_sleek", "modern_minimalist"],
+      "description": "Dual monitor ergonomic workstation with privacy screen and cable tray.",
+      "default_dimensions": {
+        "width": 1.4,
+        "depth": 0.7,
+        "height": 0.75,
+        "unit": "meters"
+      },
+      "dimension_constraints": {
+        "width": { "min": 1.2, "max": 2.4, "step": 0.2, "default": 1.4 },
+        "depth": { "min": 0.6, "max": 1.0, "step": 0.1, "default": 0.7 }
+      },
+      "dimension_variants": [
+        { "id": "compact_single", "name": "Compact Single Desk (1.2m)", "width": 1.2, "depth": 0.6 },
+        { "id": "standard_dual", "name": "Standard Collaborative Desk (1.4m)", "width": 1.4, "depth": 0.7 },
+        { "id": "executive_pod", "name": "Executive Management Pod (2.0m)", "width": 2.0, "depth": 0.8 }
+      ],
+      "pricing": {
+        "base_price_usd": 160.0,
+        "area_rate_usd_per_sqm": 80.0,
+        "formula": "base_price + (width * depth * area_rate) + material_addon",
+        "material_addons_usd": {
+          "standard_laminate": 0.0,
+          "polished_walnut": 45.0,
+          "frosted_glass_screen": 65.0
+        },
+        "unit_price_usd": 280.0
+      },
+      "downgrade_path": {
+        "materials": ["frosted_glass_screen", "polished_walnut", "standard_laminate"],
+        "widths": [2.0, 1.6, 1.4, 1.2]
+      }
+    },
+    "office_ergonomic_chair": {
+      "id": "office_ergonomic_chair",
+      "name": "Executive Swivel Ergonomic Chair",
+      "category": "office",
+      "priority": "essential",
+      "theme_tags": ["corporate_sleek", "ergonomic"],
+      "description": "Chrome 5-star base swivel chair with breathable mesh back and adjustable lumbar.",
+      "pricing": {
+        "base_price_usd": 120.0,
+        "finish_addons_usd": {
+          "breathable_mesh": 0.0,
+          "leatherette": 35.0,
+          "full_grain_leather": 75.0
+        },
+        "unit_price_usd": 180.0
+      },
+      "downgrade_path": {
+        "finishes": ["full_grain_leather", "leatherette", "breathable_mesh"]
+      }
+    },
+    "office_indoor_fountain": {
+      "id": "office_indoor_fountain",
+      "name": "Corner Architectural Water Fountain",
+      "category": "office",
+      "priority": "luxury_addon",
+      "theme_tags": ["biophilic_design", "corporate_luxury"],
+      "description": "Multi-tier cascading slate and stone water fountain with ambient acoustic water sound.",
+      "variants": [
+        { "id": "monumental_granite", "name": "Monumental Slate & Granite Waterfall", "price_usd": 850.0 },
+        { "id": "cascading_dual", "name": "Dual Cascading Water Feature", "price_usd": 550.0 },
+        { "id": "compact_basin", "name": "Compact Ceramic Water Basin", "price_usd": 320.0 }
+      ],
+      "pricing": {
+        "unit_price_usd": 850.0
+      },
+      "downgrade_path": {
+        "models": ["monumental_granite", "cascading_dual", "compact_basin"]
+      }
+    },
+    "office_glass_partition": {
+      "id": "office_glass_partition",
+      "name": "Frameless Architectural Glass Partition",
+      "category": "office",
+      "priority": "essential",
+      "theme_tags": ["modern_minimalist", "corporate_sleek"],
+      "description": "Acoustic tempered architectural glass wall partition.",
+      "pricing": {
+        "base_price_usd": 220.0,
+        "frame_addons_usd": {
+          "frameless": 0.0,
+          "black_aluminum_grid": 45.0,
+          "acoustic_frosted": 70.0
+        },
+        "unit_price_usd": 450.0
+      },
+      "downgrade_path": {
+        "frames": ["acoustic_frosted", "black_aluminum_grid", "frameless"]
+      }
+    }
+  },
+  "elastic_decor_catalog": {
+    "table_cloth_wraps": [
+      { "id": "gold_brocade_zari", "name": "Gold Brocade Zari Wrap", "rate_usd": 48.0, "hex": 13938487, "roughness": 0.35, "metalness": 0.65 },
+      { "id": "royal_sapphire", "name": "Royal Sapphire Satin Wrap", "rate_usd": 34.0, "hex": 1981066, "roughness": 0.5, "metalness": 0.2 },
+      { "id": "velvet_crimson", "name": "Heavy Velvet Crimson Drape", "rate_usd": 28.0, "hex": 7475489, "roughness": 0.75, "metalness": 0.05 },
+      { "id": "ivory_silk", "name": "Pleated Ivory Silk Wrap", "rate_usd": 18.0, "hex": 16645111, "roughness": 0.6, "metalness": 0.1 },
+      { "id": "cotton_linen", "name": "Crisp Cotton Linen Wrap", "rate_usd": 8.0, "hex": 16777215, "roughness": 0.9, "metalness": 0.0 }
+    ],
+    "chair_sash_wraps": [
+      { "id": "royal_silk", "name": "Royal Silk Sash & Bow", "rate_usd": 8.0, "hex": 13938487 },
+      { "id": "crimson_velvet", "name": "Crimson Velvet Tieback", "rate_usd": 6.0, "hex": 7475489 },
+      { "id": "organza_sheer", "name": "Golden Organza Sheer Sash", "rate_usd": 4.0, "hex": 16766432 },
+      { "id": "standard_poly", "name": "Standard Tailored Chair Wrap", "rate_usd": 2.0, "hex": 16777215 }
+    ],
+    "floral_bloom_tiers": [
+      { "id": "luxury_peonies", "name": "Imported Dutch Peonies & Orchids", "price_usd": 1100.0, "color_hex": 16753350 },
+      { "id": "exotic_orchids", "name": "Exotic Royal Orchids & Lilies", "price_usd": 750.0, "color_hex": 10040319 },
+      { "id": "dutch_roses_hydrangea", "name": "Fresh Dutch Roses & Hydrangea", "price_usd": 450.0, "color_hex": 7475489 },
+      { "id": "carnations_gypsophila", "name": "White Carnations & Baby's Breath", "price_usd": 220.0, "color_hex": 16777215 },
+      { "id": "marigold_jasmine", "name": "Heritage Vedic Marigold & Jasmine", "price_usd": 120.0, "color_hex": 16104971 }
+    ],
+    "venue_flooring_materials": [
+      { "id": "italian_white_marble", "name": "Italian Carrara White Marble", "rate_per_sqm_usd": 45.0, "color_hex": 16382457, "roughness": 0.12, "metalness": 0.25 },
+      { "id": "hardwood_walnut", "name": "Artisan Hardwood Walnut Parquet", "rate_per_sqm_usd": 38.0, "color_hex": 4927008, "roughness": 0.45, "metalness": 0.1 },
+      { "id": "heritage_floral_carpet", "name": "Heritage Royal Floral Woven Carpet", "rate_per_sqm_usd": 30.0, "color_hex": 5249583, "roughness": 0.85, "metalness": 0.05 },
+      { "id": "red_velvet_carpet", "name": "Plush Royal Red Velvet Carpet", "rate_per_sqm_usd": 22.0, "color_hex": 7475489, "roughness": 0.8, "metalness": 0.0 },
+      { "id": "standard_carpet", "name": "Commercial Event Seamless Carpet", "rate_per_sqm_usd": 14.0, "color_hex": 3355443, "roughness": 0.9, "metalness": 0.0 }
+    ],
+    "venue_lighting_tiers": [
+      { "id": "palace_chandeliers", "name": "Grand Palace Crystal Chandelier Symphony", "price_usd": 2800.0 },
+      { "id": "dmx_moving_beams", "name": "Intelligent DMX Moving Stage Beams & LED", "price_usd": 1600.0 },
+      { "id": "golden_pinspots", "name": "Warm Golden Banquet Pinspots", "price_usd": 850.0 },
+      { "id": "ambient_led", "name": "Ambient Architectural Perimeter LED", "price_usd": 400.0 }
+    ]
+  }
+}
