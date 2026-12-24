@@ -1,0 +1,45 @@
+/* ------------------------------------------------- before and after window */
+#mount-compare { display: flex; }
+.plan-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+.cmp-modal { width: calc(100vw - 16px); max-width: none; height: calc(100vh - 16px); max-height: none; margin: auto; border: 0; border-radius: var(--radius); box-shadow: var(--shadow); color: var(--ink); overflow: hidden; }
+.cmp-modal[open] { display: flex; flex-direction: column; }
+.cmp-modal::backdrop { background: rgba(10, 24, 28, .55); }
+.cmp-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 18px; padding: 0 18px 18px; }
+.cmp-view { display: grid; place-items: center; min-height: 0; border-radius: 10px; background: var(--surface-sunk); }
+.cmp-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; padding: 3px; }
+.cmp-side > * { flex: none; }
+.cmp-side select { font: inherit; color: inherit; }
+
+/* As large as fits both ways, whatever shape the pictures have */
+.cmp-stage { position: relative; width: min(100%, calc((100vh - 104px) * var(--shape, 1.6))); aspect-ratio: var(--shape, 1.6); border-radius: 10px; overflow: hidden; cursor: ew-resize; touch-action: pan-y; user-select: none; }
+.cmp-half, .cmp-half canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cmp-before { clip-path: inset(0 calc(100% - var(--at, 50%)) 0 0); }
+.cmp-tag { position: absolute; top: 10px; left: 10px; padding: 4px 11px; border-radius: 8px; background: rgba(255, 255, 255, .93); font-size: 14px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.cmp-tag strong { display: block; }
+.cmp-after .cmp-tag { left: auto; right: 10px; text-align: right; }
+.cmp-handle { position: absolute; inset: 0 auto 0 var(--at, 50%); width: 44px; margin-left: -22px; outline: 0; }
+.cmp-handle::before { content: ''; position: absolute; inset: 0 auto 0 50%; width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 4px rgba(12, 32, 38, .5); }
+.cmp-handle span { position: absolute; top: 50%; left: 50%; width: 42px; height: 42px; margin: -21px; border-radius: 50%; background: #fff; box-shadow: var(--shadow); }
+.cmp-handle span::before, .cmp-handle span::after { content: ''; position: absolute; top: 16px; width: 8px; height: 8px; border: solid var(--accent); border-width: 0 0 2.5px 2.5px; }
+.cmp-handle span::before { left: 11px; transform: rotate(45deg); }
+.cmp-handle span::after { right: 11px; transform: rotate(-135deg); }
+.cmp-handle:focus-visible { box-shadow: none; }
+.cmp-handle:focus-visible span { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.cmp-prices { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 11px 13px; border-radius: 10px; background: var(--surface-sunk); }
+.cmp-prices span, .cmp-prices strong { display: block; }
+.cmp-prices strong { font-size: 19px; font-variant-numeric: tabular-nums; }
+.cmp-prices p { grid-column: 1 / -1; font-weight: 500; }
+.cmp-more { color: var(--bad); }
+.cmp-less { color: var(--good); }
+.cmp-list { padding-left: 18px; font-size: 14.5px; overflow-wrap: anywhere; }
+.cmp-list.empty { padding: 0; list-style: none; color: var(--ink-soft); }
+.cmp-side > .cmp-actions { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+
+@media (max-width: 900px) {
+  .cmp-body { display: flex; flex-direction: column; gap: 12px; padding: 0 10px 12px; overflow-y: auto; }
+  .cmp-view { flex: none; }
+  .cmp-stage { width: min(100%, calc(62vh * var(--shape, 1.6))); }
+  .cmp-side { flex: none; overflow: visible; }
+}

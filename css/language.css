@@ -1,0 +1,2 @@
+/* Hindi letters are taller than Latin ones and words run a little longer */
+#mount-language [data-lang] { min-height: 40px; }

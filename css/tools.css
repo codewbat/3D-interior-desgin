@@ -1,0 +1,9 @@
+/* Hand or Edit, over the picture */
+#tool-switch { position: fixed; z-index: 40; top: calc(var(--header) + var(--gap)); left: 256px; display: flex; gap: 2px; padding: 3px; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); }
+#tool-switch button { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+#tool-switch button:hover { background: var(--accent-tint); }
+#tool-switch button.active { background: var(--accent); color: #fff; font-weight: 500; }
+body.hand #canvas-container canvas { cursor: grab !important; }
+body.hand #canvas-container canvas:active { cursor: grabbing !important; }
+@media (max-width: 768px) { #tool-switch { left: auto; right: 10px; } #tool-switch button { min-height: 42px; } body:has(.sidebar:not(.collapsed)) #tool-switch { visibility: hidden; } }
+@media print { #tool-switch { display: none; } }

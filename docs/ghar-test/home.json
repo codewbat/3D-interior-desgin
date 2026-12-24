@@ -1,0 +1,143 @@
+{
+  "home": {
+    "name": "Our flat",
+    "width_m": 9.16,
+    "length_m": 8.23,
+    "area_sqft": 611,
+    "seats": 5,
+    "cost_inr": 875625,
+    "items": {
+      "Door": 7,
+      "Window with curtains": 7,
+      "Double bed": 1,
+      "Bedside table": 4,
+      "Wardrobe": 2,
+      "Ceiling fan": 3,
+      "Single bed": 1,
+      "Snake plant": 1,
+      "Toilet": 2,
+      "Wash basin": 2,
+      "Sofa, 3 seats": 1,
+      "TV unit with TV": 1,
+      "Coffee table": 1,
+      "Rug": 1,
+      "Cafe table": 1,
+      "Dining chair": 2,
+      "Fig plant": 1,
+      "Kitchen counter": 1,
+      "Fridge": 1
+    }
+  },
+  "rooms": [
+    {
+      "name": "Bedroom 1",
+      "width_m": 3.5,
+      "length_m": 3.08,
+      "area_sqft": 116,
+      "seats": 0,
+      "items": {
+        "Door": 2,
+        "Window with curtains": 1,
+        "Double bed": 1,
+        "Bedside table": 2,
+        "Wardrobe": 1,
+        "Ceiling fan": 1
+      }
+    },
+    {
+      "name": "Bedroom 2",
+      "width_m": 2.99,
+      "length_m": 3.08,
+      "area_sqft": 99,
+      "seats": 0,
+      "items": {
+        "Door": 1,
+        "Window with curtains": 1,
+        "Single bed": 1,
+        "Bedside table": 2,
+        "Wardrobe": 1,
+        "Ceiling fan": 1
+      }
+    },
+    {
+      "name": "Balcony",
+      "width_m": 2.1,
+      "length_m": 1.44,
+      "area_sqft": 33,
+      "seats": 0,
+      "items": {
+        "Door": 1,
+        "Window with curtains": 2,
+        "Snake plant": 1
+      }
+    },
+    {
+      "name": "Toilet 1",
+      "width_m": 1.19,
+      "length_m": 2.41,
+      "area_sqft": 31,
+      "seats": 0,
+      "items": {
+        "Window with curtains": 1,
+        "Door": 1,
+        "Toilet": 1,
+        "Wash basin": 1
+      }
+    },
+    {
+      "name": "Toilet 2",
+      "width_m": 1.18,
+      "length_m": 2.41,
+      "area_sqft": 31,
+      "seats": 0,
+      "items": {
+        "Window with curtains": 1,
+        "Door": 1,
+        "Toilet": 1,
+        "Wash basin": 1
+      }
+    },
+    {
+      "name": "Living hall",
+      "width_m": 6.22,
+      "length_m": 4.62,
+      "area_sqft": 233,
+      "seats": 5,
+      "items": {
+        "Door": 5,
+        "Window with curtains": 1,
+        "Sofa, 3 seats": 1,
+        "TV unit with TV": 1,
+        "Coffee table": 1,
+        "Rug": 1,
+        "Cafe table": 1,
+        "Dining chair": 2,
+        "Fig plant": 1,
+        "Ceiling fan": 1
+      }
+    },
+    {
+      "name": "Kitchen",
+      "width_m": 1.84,
+      "length_m": 2.45,
+      "area_sqft": 49,
+      "seats": 0,
+      "items": {
+        "Door": 1,
+        "Kitchen counter": 1,
+        "Fridge": 1
+      }
+    },
+    {
+      "name": "Wash",
+      "width_m": 0.89,
+      "length_m": 2.1,
+      "area_sqft": 20,
+      "seats": 0,
+      "items": {
+        "Window with curtains": 1,
+        "Door": 1
+      }
+    }
+  ]
+}

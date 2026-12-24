@@ -1,0 +1,20 @@
+.rates-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.rates-actions .btn { padding: 0 11px; }
+.rates-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; border-radius: 10px; background: var(--surface-sunk); }
+.rates-form > :first-child, .rates-form > .field-row { grid-column: 1 / -1; }
+.rates-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rates-hint { padding: 11px 13px; border-radius: 10px; background: var(--accent-tint); font-size: 14px; }
+.rates-percent { align-items: center; }
+.rates-percent > span { white-space: nowrap; }
+.rates-percent .field { width: 84px; text-align: right; }
+#tab-budget-rates ul { padding-left: 18px; }
+.rates-group { margin-top: 14px; }
+.rates-group h4 { padding-bottom: 4px; }
+
+.rate-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.rate-name { display: flex; flex-direction: column; min-width: 0; font-size: 14.5px; line-height: 1.3; }
+.rate-row .field { width: 118px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.rate-row .field[aria-invalid="true"] { border-color: var(--bad); }
+.rate-price { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#catalog-items-container .section-title { margin: 16px 0 6px; }
+#catalog-items-container .section-title:first-child { margin-top: 0; }

@@ -3,20 +3,33 @@
 // ============================================================================
 
 let scene, camera, renderer, controls;
-let active3DObjects = [];
-let pointLights = [], spotLights = [], ambientLight, dirLight;
+let ambientLight, dirLight;
 let ceilingGroup, wallsGroup, gridHelper, windowsGroup;
 let gltfLoader;
 
+// Feature files register here instead of editing the start-up and the draw loop.
+//   setup: functions called once, when the page and the studio are ready but no design is open yet
+//   frame: functions called before every frame with the seconds since the last; return true to keep drawing
+// Events on document: studio:opened (another design is on screen), studio:changed (any edit), studio:saved
+const Hooks = { setup: [], frame: [] };
+const announce = (name, detail) => document.dispatchEvent(new CustomEvent(`studio:${name}`, { detail }));
+
 // 🧠 Persistent Scene State (Modified dynamically per conversational prompt & Groq AI)
 let sceneState = {
-  archetype: "banquet_hall",
+  roomType: "hall", // a key of ROOM_TYPES
   room: {
     width: 30,
     length: 40,
     height: 8,
-    floorStyle: "italian_white_marble"
+    floorStyle: "italian_white_marble",
+    wallColor: 0xf0efe8,
+    priceFloor: false, // a rented hall already has a floor
+    notch: null // an L-shaped room: { corner: 'ne'|'nw'|'se'|'sw', w, l } in metres is cut away
   },
+  innerWalls: [], // { id, x, z, r: 0|90, len, door: null | { at, w } }; at is from the wall's middle
+  items: [], // everything added by hand: { id, t: type, x, z, r } or { id, t, wall, u, y }
+  hidden: { stage: false, sofa: false, curtains: false, arch: false, aisle: false },
+  view: { ceiling: true, walls: true, grid: false },
   walkway: {
     style: "black_marble_gold_inlay",
     width: 4,
@@ -84,6 +97,7 @@ let sceneState = {
     frameColor: 13938487,  // 0xd4af37
     sashType: "crimson_velvet",
     sashRate: 6.0,
+    cushionRate: -1, // extra price of the cushion in USD; -1 = read it from the colour
     sashColor: 7475489,
     distanceFromTable: 1.35
   },
@@ -108,44 +122,8 @@ let sceneState = {
   }
 };
 
-let pbrTextures = {};
-
-// ============================================================================
-// 🎨 PROCEDURAL PBR TEXTURES
-// ============================================================================
-function generateProceduralPBRTextures() {
-  const normCanvas = document.createElement('canvas');
-  normCanvas.width = 512; normCanvas.height = 512;
-  const ctx = normCanvas.getContext('2d');
-  ctx.fillStyle = 'rgb(128, 128, 255)'; ctx.fillRect(0, 0, 512, 512);
-  ctx.strokeStyle = 'rgb(115, 115, 245)'; ctx.lineWidth = 3;
-  for (let x = 0; x <= 512; x += 64) {
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke();
-  }
-  for (let y = 0; y <= 512; y += 64) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
-  }
-  const marbleNormTex = new THREE.CanvasTexture(normCanvas);
-  marbleNormTex.wrapS = THREE.RepeatWrapping; marbleNormTex.wrapT = THREE.RepeatWrapping;
-  marbleNormTex.repeat.set(16, 16);
-  pbrTextures.marbleNormal = marbleNormTex;
-
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = 256; roughCanvas.height = 256;
-  const rctx = roughCanvas.getContext('2d');
-  rctx.fillStyle = '#666'; rctx.fillRect(0, 0, 256, 256);
-  rctx.fillStyle = '#888';
-  for (let i = 0; i < 40; i++) {
-    rctx.fillRect(0, Math.random() * 256, 256, 2 + Math.random() * 4);
-  }
-  const woodRoughTex = new THREE.CanvasTexture(roughCanvas);
-  woodRoughTex.wrapS = THREE.RepeatWrapping; woodRoughTex.wrapT = THREE.RepeatWrapping;
-  woodRoughTex.repeat.set(4, 4);
-  pbrTextures.woodRoughness = woodRoughTex;
-}
-
 function setupSceneLighting() {
-  ambientLight = new THREE.AmbientLight(0xffecd2, 0.7);
+  ambientLight = new THREE.AmbientLight(0xffecd2, 0.35);
   scene.add(ambientLight);
 
   dirLight = new THREE.DirectionalLight(0xfff8ee, 1.2);
@@ -155,598 +133,162 @@ function setupSceneLighting() {
   dirLight.shadow.mapSize.height = 2048;
   dirLight.shadow.camera.near = 0.5;
   dirLight.shadow.camera.far = 100;
-  dirLight.shadow.camera.left = -25;
-  dirLight.shadow.camera.right = 25;
-  dirLight.shadow.camera.top = 25;
-  dirLight.shadow.camera.bottom = -25;
-  dirLight.shadow.bias = -0.0005;
+  dirLight.shadow.bias = -0.0002;
+  dirLight.shadow.normalBias = 0.04;
   scene.add(dirLight);
 }
 
 // ============================================================================
 // 🏗️ RENDER SCENE FROM SCENE STATE (MULTI-ARCHETYPE DISPATCHER)
 // ============================================================================
-function clearScene() {
-  active3DObjects.forEach(obj => scene.remove(obj));
-  active3DObjects = [];
+// Free GPU buffers of everything a re-render replaces. Safe for shared or
+// custom-model geometry too: three.js re-uploads it if it is drawn again.
+function disposeTree(root) {
+  if (!root) return;
+  root.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) [].concat(o.material).forEach(m => {
+      if (m.map && m.map.isCanvasTexture) m.map.dispose();
+      m.dispose();
+    });
+    if (o.isLight && o.shadow && o.shadow.map) {
+      o.shadow.map.dispose();
+      o.shadow.map = null;
+    }
+  });
+}
 
-  pointLights.forEach(l => scene.remove(l));
-  pointLights = [];
+// The scene is made of named parts. A part is rebuilt only when the values it is
+// made from change, so a new curtain colour touches the curtains and nothing else.
+const _parts = new Map(); // name -> { key, group }
+let _partsSeen = new Set();
+const partGroup = name => { const p = _parts.get(name); return p ? p.group : null; };
 
-  if (gridHelper) scene.remove(gridHelper);
-  if (ceilingGroup) scene.remove(ceilingGroup);
-  if (wallsGroup) scene.remove(wallsGroup);
-  if (windowsGroup) scene.remove(windowsGroup);
+function scenePart(name, inputs, build) {
+  _partsSeen.add(name);
+  const key = JSON.stringify(inputs), old = _parts.get(name);
+  if (old && old.key === key) return;
+  if (old) scene.remove(old.group);
+  const group = new THREE.Group();
+  build(group);
+  finalizeMaterials(group);
+  scene.add(group);
+  _parts.set(name, { key, group });
+  renderer.shadowMap.needsUpdate = true;
+}
+
+// Finished models by their settings, so going back to an earlier choice is instant.
+// Materials are not freed on every change: that makes the graphics card compile
+// its shaders again, which was most of the old one-second pause.
+const _built = new Map();
+function builtModel(name, inputs, build) {
+  const key = name + JSON.stringify(inputs);
+  const model = _built.get(key) || build();
+  _built.delete(key);
+  _built.set(key, model); // newest last
+  if (_built.size > 40) {
+    const [oldest, gone] = _built.entries().next().value;
+    _built.delete(oldest);
+    disposeTree(gone);
+  }
+  return model;
 }
 
 function renderSceneFromState() {
-  clearScene();
-
-  if (sceneState.archetype === "modern_office") {
-    renderModernOfficeDiorama();
-  } else {
-    renderBanquetHall();
-  }
-}
-
-// ============================================================================
-// 🏢 3D DIORAMA OF MODERN OPEN-PLAN OFFICE
-// ============================================================================
-function renderModernOfficeDiorama() {
-  const width = 9.0;
-  const length = 12.0;
-  const height = 3.8;
-
-  ceilingGroup = new THREE.Group();
-  wallsGroup = new THREE.Group();
-  windowsGroup = new THREE.Group();
-  scene.add(ceilingGroup);
-  scene.add(wallsGroup);
-  scene.add(windowsGroup);
-
-  // 1. Polished Wood Floor Planks
-  const floorMat = new THREE.MeshStandardMaterial({
-    color: sceneState.room.floorStyle === 'dark_marble' ? 0x141822 : (sceneState.room.floorStyle === 'white_marble' ? 0xf0efe8 : 0x8a6240),
-    roughness: 0.28,
-    metalness: 0.12,
-    normalMap: pbrTextures.woodRoughness,
-    roughnessMap: pbrTextures.woodRoughness
+  _partsSeen = new Set();
+  if (isHall()) renderBanquetHall();
+  else renderPlainRoom();
+  _parts.forEach((p, name) => {
+    if (_partsSeen.has(name)) return;
+    scene.remove(p.group);
+    _parts.delete(name);
   });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, length), floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  scene.add(floor);
-  active3DObjects.push(floor);
+  ceilingGroup = partGroup('ceiling'); wallsGroup = partGroup('walls'); windowsGroup = partGroup('windows'); gridHelper = partGroup('grid');
+  renderItems();
 
-  // Baseboard Trim
-  const baseboardMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
-  const bLineB = new THREE.Mesh(new THREE.BoxGeometry(width, 0.1, 0.05), baseboardMat);
-  bLineB.position.set(0, 0.05, -length / 2 + 0.025);
-  scene.add(bLineB);
-  active3DObjects.push(bLineB);
-
-  const bLineL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, length), baseboardMat);
-  bLineL.position.set(-width / 2 + 0.025, 0.05, 0);
-  scene.add(bLineL);
-  active3DObjects.push(bLineL);
-
-  // 2. Grey Concrete Cutaway Walls
-  const concreteMat = new THREE.MeshStandardMaterial({
-    color: 0x828894,
-    roughness: 0.88,
-    metalness: 0.08
-  });
-
-  // Back Wall
-  const bWall = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.2), concreteMat);
-  bWall.position.set(0, height / 2, -length / 2 - 0.1);
-  bWall.receiveShadow = true;
-  wallsGroup.add(bWall);
-
-  // Left Wall
-  const lWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, height, length), concreteMat);
-  lWall.position.set(-width / 2 - 0.1, height / 2, 0);
-  lWall.receiveShadow = true;
-  wallsGroup.add(lWall);
-
-  // Right Wall with Large Architectural Windows
-  const rWallFrameMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.8, roughness: 0.2 });
-  const glassWinMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: 0.95, roughness: 0.05, ior: 1.52, transparent: true });
-
-  [-2.8, 2.8].forEach(wz => {
-    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.2, 4.0), rWallFrameMat);
-    winFrame.position.set(width / 2 + 0.04, 1.7, wz);
-    windowsGroup.add(winFrame);
-
-    const winGlass = new THREE.Mesh(new THREE.BoxGeometry(0.02, 3.1, 3.9), glassWinMat);
-    winGlass.position.set(width / 2 + 0.04, 1.7, wz);
-    windowsGroup.add(winGlass);
-
-    const skyPlane = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 4.0), new THREE.MeshBasicMaterial({ color: 0x93c5fd }));
-    skyPlane.position.set(width / 2 + 0.6, 2.0, wz);
-    skyPlane.rotation.y = -Math.PI / 2;
-    windowsGroup.add(skyPlane);
-  });
-
-  // 3. Workstation Desks (140x70x75 cm) & Ergonomic Chairs (60x60x110 cm)
-  const pod1 = buildWorkstationPod(-2.0, 1.2);
-  scene.add(pod1);
-  active3DObjects.push(pod1);
-
-  const pod2 = buildWindowWorkstationPod(2.6, 1.2);
-  scene.add(pod2);
-  active3DObjects.push(pod2);
-
-  // 4. Glass Partition Wall (300x2x250 cm)
-  const partition = buildGlassPartitionWall(-1.0, -1.2, 0);
-  scene.add(partition);
-  active3DObjects.push(partition);
-
-  // 5. Indoor Fountain (100x100x180 cm) in Corner
-  const fountain = buildIndoorCornerFountain(-width / 2 + 1.2, -length / 2 + 1.2);
-  scene.add(fountain);
-  active3DObjects.push(fountain);
-
-  // 6. Portable AC Unit (35x35x75 cm)
-  const acUnit = buildPortableACUnit(0.6, -1.35, 0);
-  scene.add(acUnit);
-  active3DObjects.push(acUnit);
-
-  // 7. Round Meeting Table (120 dia x 75 cm) with 4 Chairs (55x55x90 cm)
-  const meetingZone = buildRoundMeetingZone(2.4, -3.0);
-  scene.add(meetingZone);
-  active3DObjects.push(meetingZone);
-
-  // 8. Potted Plants
-  const plant1 = buildPottedPlant(-width / 2 + 0.8, 4.5, "monstera");
-  scene.add(plant1);
-  active3DObjects.push(plant1);
-
-  const plant2 = buildPottedPlant(-0.2, -1.2, "fig");
-  scene.add(plant2);
-  active3DObjects.push(plant2);
-
-  const plant3 = buildPottedPlant(width / 2 - 0.8, -length / 2 + 1.0, "snake");
-  scene.add(plant3);
-  active3DObjects.push(plant3);
-
-  // 9. Pendant Lights
-  const pendant1 = buildLinearPendantLight(-2.0, 2.9, 1.2);
-  ceilingGroup.add(pendant1);
-
-  const pendant2 = buildLinearPendantLight(2.6, 2.9, 1.2);
-  ceilingGroup.add(pendant2);
-
-  const ringPendant = buildHaloRingPendant(2.4, 2.7, -3.0);
-  ceilingGroup.add(ringPendant);
-
-  // Spotlights
-  const deskSpot = new THREE.SpotLight(0xfff8ee, 1.8, 12, Math.PI / 4, 0.4);
-  deskSpot.position.set(-2.0, 3.6, 1.2);
-  deskSpot.target.position.set(-2.0, 0, 1.2);
-  scene.add(deskSpot);
-  scene.add(deskSpot.target);
-  pointLights.push(deskSpot);
-
-  const fountainSpot = new THREE.SpotLight(0x38bdf8, 2.2, 8, Math.PI / 3, 0.5);
-  fountainSpot.position.set(-width / 2 + 1.2, 3.5, -length / 2 + 1.2);
-  fountainSpot.target.position.set(-width / 2 + 1.2, 0.5, -length / 2 + 1.2);
-  scene.add(fountainSpot);
-  scene.add(fountainSpot.target);
-  pointLights.push(fountainSpot);
-
-  // Floor Edge Line
-  const edgeLine = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(width, 0.05, length)),
-    new THREE.LineBasicMaterial({ color: 0x64748b })
-  );
-  edgeLine.position.y = -0.025;
-  scene.add(edgeLine);
-  active3DObjects.push(edgeLine);
-
-  document.getElementById('json-editor-area').value = JSON.stringify(sceneState, null, 2);
-}
-
-// ============================================================================
-// 💻 OFFICE COMPONENT BUILDERS (SCALED CM)
-// ============================================================================
-function buildWorkstationPod(centerX, centerZ) {
-  const group = new THREE.Group();
-  group.position.set(centerX, 0, centerZ);
-
-  group.add(buildSingleWorkstationDesk(-0.72, -0.36, 0));
-  group.add(buildErgonomicOfficeChair(-0.72, -1.0, 0));
-
-  group.add(buildSingleWorkstationDesk(0.72, -0.36, 0));
-  group.add(buildErgonomicOfficeChair(0.72, -1.0, 0));
-
-  group.add(buildSingleWorkstationDesk(-0.72, 0.36, Math.PI));
-  group.add(buildErgonomicOfficeChair(-0.72, 1.0, Math.PI));
-
-  group.add(buildSingleWorkstationDesk(0.72, 0.36, Math.PI));
-  group.add(buildErgonomicOfficeChair(0.72, 1.0, Math.PI));
-
-  const screenMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
-  const screen = new THREE.Mesh(new THREE.BoxGeometry(2.84, 0.45, 0.04), screenMat);
-  screen.position.set(0, 0.75 + 0.225, 0);
-  group.add(screen);
-
-  return group;
-}
-
-function buildWindowWorkstationPod(centerX, centerZ) {
-  const group = new THREE.Group();
-  group.position.set(centerX, 0, centerZ);
-
-  group.add(buildSingleWorkstationDesk(0, -0.72, Math.PI / 2));
-  group.add(buildErgonomicOfficeChair(-0.65, -0.72, Math.PI / 2));
-
-  group.add(buildSingleWorkstationDesk(0, 0.72, Math.PI / 2));
-  group.add(buildErgonomicOfficeChair(-0.65, 0.72, Math.PI / 2));
-
-  return group;
-}
-
-function buildSingleWorkstationDesk(x, z, rotY) {
-  const desk = new THREE.Group();
-  desk.position.set(x, 0, z);
-  desk.rotation.y = rotY;
-
-  const topMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.05 });
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.04, 0.7), topMat);
-  top.position.y = 0.73;
-  top.castShadow = true;
-  desk.add(top);
-
-  const legMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.25 });
-  [[-0.65, -0.3], [0.65, -0.3], [-0.65, 0.3], [0.65, 0.3]].forEach(([lx, lz]) => {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.71, 0.04), legMat);
-    leg.position.set(lx, 0.355, lz);
-    leg.castShadow = true;
-    desk.add(leg);
-  });
-
-  const monitorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.9, roughness: 0.2 });
-  const screenMat1 = new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x38bdf8, emissiveIntensity: 0.75 });
-  const screenMat2 = new THREE.MeshStandardMaterial({ color: 0x4f46e5, emissive: 0x818cf8, emissiveIntensity: 0.75 });
-
-  const m1 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.34, 0.02), monitorMat);
-  m1.position.set(-0.28, 0.75 + 0.24, -0.15);
-  m1.rotation.y = 0.18;
-  desk.add(m1);
-
-  const scr1 = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.31), screenMat1);
-  scr1.position.set(-0.28, 0.75 + 0.24, -0.138);
-  scr1.rotation.y = 0.18;
-  desk.add(scr1);
-
-  const m2 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.34, 0.02), monitorMat);
-  m2.position.set(0.28, 0.75 + 0.24, -0.15);
-  m2.rotation.y = -0.18;
-  desk.add(m2);
-
-  const scr2 = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.31), screenMat2);
-  scr2.position.set(0.28, 0.75 + 0.24, -0.138);
-  scr2.rotation.y = -0.18;
-  desk.add(scr2);
-
-  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.35, 12), legMat);
-  stand.position.set(0, 0.75 + 0.175, -0.2);
-  desk.add(stand);
-
-  const kbMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
-  const keyboard = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.012, 0.14), kbMat);
-  keyboard.position.set(-0.08, 0.758, 0.12);
-  desk.add(keyboard);
-
-  const mouse = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.015, 0.1), kbMat);
-  mouse.position.set(0.22, 0.758, 0.12);
-  desk.add(mouse);
-
-  return desk;
-}
-
-function buildErgonomicOfficeChair(x, z, rotY) {
-  if (sceneState.customModels && sceneState.customModels.chair) {
-    const custom = sceneState.customModels.chair.clone();
-    custom.position.set(x, 0, z);
-    custom.rotation.y = rotY;
-    return custom;
+  // The sun's shadow covers just this room, so small rooms get sharp shadows
+  const reach = Math.hypot(sceneState.room.width, sceneState.room.length) / 2 + 2;
+  if (dirLight.shadow.camera.right !== reach) {
+    Object.assign(dirLight.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+    dirLight.shadow.camera.updateProjectionMatrix();
+    renderer.shadowMap.needsUpdate = true;
   }
+  syncControls();
+  invalidate();
+  changed();
+}
 
-  const chair = new THREE.Group();
-  chair.position.set(x, 0, z);
-  chair.rotation.y = rotY;
+// A fixed set of lamps, moved to where light is needed. Changing the number of
+// lights would make every shader compile again.
+const _lamps = [], _stageLamps = [];
+function setupLamps() {
+  for (let i = 0; i < (window.innerWidth < 768 ? 3 : 5); i++) _lamps.push(new THREE.PointLight(0xffffff, 0, 10, 2));
+  for (let i = 0; i < 2; i++) { const l = new THREE.SpotLight(0xfff0dc, 0, 14, Math.PI / 3.5, 0.4); _stageLamps.push(l); scene.add(l.target); }
+  scene.add(..._lamps, ..._stageLamps);
+}
 
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.95, roughness: 0.12 });
-  const meshMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.5 });
-
-  for (let i = 0; i < 5; i++) {
-    const angle = (i / 5) * Math.PI * 2;
-    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.012, 0.28, 8), chromeMat);
-    spoke.rotation.z = Math.PI / 2;
-    spoke.rotation.y = angle;
-    spoke.position.set(Math.cos(angle) * 0.14, 0.06, Math.sin(angle) * 0.14);
-    chair.add(spoke);
-
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.02, 12), meshMat);
-    wheel.rotation.x = Math.PI / 2;
-    wheel.position.set(Math.cos(angle) * 0.28, 0.03, Math.sin(angle) * 0.28);
-    chair.add(wheel);
-  }
-
-  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.38, 16), chromeMat);
-  column.position.y = 0.25;
-  chair.add(column);
-
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 0.48), meshMat);
-  seat.position.set(0, 0.45, 0.02);
-  seat.castShadow = true;
-  chair.add(seat);
-
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.55, 0.04), meshMat);
-  back.position.set(0, 0.75, -0.22);
-  back.rotation.x = -0.08;
-  back.castShadow = true;
-  chair.add(back);
-
-  const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.05), accentMat);
-  headrest.position.set(0, 1.05, -0.26);
-  headrest.rotation.x = -0.12;
-  chair.add(headrest);
-
-  [-0.26, 0.26].forEach(ax => {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.24, 8), chromeMat);
-    post.position.set(ax, 0.55, 0.02);
-    chair.add(post);
-
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.24), meshMat);
-    pad.position.set(ax, 0.67, 0.02);
-    chair.add(pad);
+function placeLamps() {
+  const { room, view, stage, chandeliers, items } = sceneState, H = room.height, want = [];
+  if (isHall()) {
+    const rings = chandeliers.style === 'modern_rings', n = Math.min(_lamps.length, chandeliers.positions.length), boost = chandeliers.positions.length / Math.max(1, n);
+    if (view.ceiling) for (let i = 0; i < n; i++) { const p = chandeliers.positions[Math.round((i + 0.5) * chandeliers.positions.length / n - 0.5)]; want.push([p.x, p.y - 1.2, p.z, rings ? 0xfff2d4 : chandeliers.lightColor, (rings ? 1.5 : 1.2) * Math.min(1.6, boost), 18]); }
+  } else want.push([roomMiddle().x, H * 0.8, roomMiddle().z, 0xfff1dc, 0.5, Math.max(room.width, room.length) * 2]);
+  items.forEach(it => { const d = itemDef(it); if (d.light && want.length < _lamps.length) want.push([it.x, d.light > 0 ? d.light : H + d.light, it.z, 0xffe0b0, 0.7, 6]); });
+  _lamps.forEach((l, i) => {
+    const w = want[i];
+    l.intensity = w ? w[4] : 0;
+    if (w) { l.position.set(w[0], w[1], w[2]); l.color.setHex(w[3]); l.distance = w[5]; }
   });
-
-  return chair;
-}
-
-function buildGlassPartitionWall(x, z, rotY) {
-  const group = new THREE.Group();
-  group.position.set(x, 0, z);
-  group.rotation.y = rotY;
-
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.9, roughness: 0.15 });
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, transmission: 0.92, transparent: true, roughness: 0.04, ior: 1.52 });
-  const frostedMat = new THREE.MeshStandardMaterial({ color: 0xffffff, opacity: 0.5, transparent: true, roughness: 0.3 });
-
-  const topRail = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.06, 0.06), frameMat);
-  topRail.position.set(0, 2.47, 0);
-  group.add(topRail);
-
-  const btmRail = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.06, 0.06), frameMat);
-  btmRail.position.set(0, 0.03, 0);
-  group.add(btmRail);
-
-  const lPost = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.5, 0.06), frameMat);
-  lPost.position.set(-1.47, 1.25, 0);
-  group.add(lPost);
-
-  const rPost = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.5, 0.06), frameMat);
-  rPost.position.set(1.47, 1.25, 0);
-  group.add(rPost);
-
-  const glassL = new THREE.Mesh(new THREE.BoxGeometry(1.44, 2.38, 0.02), glassMat);
-  glassL.position.set(-0.73, 1.25, 0);
-  group.add(glassL);
-
-  const glassR = new THREE.Mesh(new THREE.BoxGeometry(1.44, 2.38, 0.02), glassMat);
-  glassR.position.set(0.73, 1.25, 0);
-  group.add(glassR);
-
-  for (let s = 0; s < 3; s++) {
-    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 0.08), frostedMat);
-    stripe.position.set(0, 1.1 + s * 0.2, 0.012);
-    group.add(stripe);
-  }
-
-  return group;
-}
-
-function buildIndoorCornerFountain(x, z) {
-  const group = new THREE.Group();
-  group.position.set(x, 0, z);
-
-  const slateMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.1 });
-  const waterMat = new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.7, transmission: 0.85, transparent: true, roughness: 0.05, ior: 1.33 });
-
-  const basinRim = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.35, 1.0), slateMat);
-  basinRim.position.y = 0.175;
-  basinRim.castShadow = true;
-  group.add(basinRim);
-
-  const waterPool = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.92), waterMat);
-  waterPool.rotation.x = -Math.PI / 2;
-  waterPool.position.y = 0.32;
-  group.add(waterPool);
-
-  const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.5, 0.25), slateMat);
-  pillar.position.set(0, 0.35 + 0.75, -0.2);
-  pillar.castShadow = true;
-  group.add(pillar);
-
-  for (let t = 0; t < 3; t++) {
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.55 - t * 0.08, 0.04, 0.2), slateMat);
-    shelf.position.set(0, 0.75 + t * 0.35, -0.08);
-    group.add(shelf);
-  }
-
-  const fLight = new THREE.PointLight(0x38bdf8, 1.6, 6);
-  fLight.position.set(0, 1.0, 0.1);
-  group.add(fLight);
-  pointLights.push(fLight);
-
-  return group;
-}
-
-function buildPortableACUnit(x, z, rotY) {
-  const group = new THREE.Group();
-  group.position.set(x, 0, z);
-  group.rotation.y = rotY;
-
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2, metalness: 0.05 });
-  const ventMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
-  const screenMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x38bdf8, emissiveIntensity: 0.6 });
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.70, 0.35), bodyMat);
-  body.position.y = 0.38;
-  body.castShadow = true;
-  group.add(body);
-
-  for (let l = 0; l < 8; l++) {
-    const louver = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.015, 0.02), ventMat);
-    louver.position.set(0, 0.25 + l * 0.04, 0.176);
-    group.add(louver);
-  }
-
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.12), screenMat);
-  panel.position.set(0, 0.732, -0.05);
-  panel.rotation.x = -0.2;
-  group.add(panel);
-
-  [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]].forEach(([wx, wz]) => {
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.02, 10), ventMat);
-    wheel.position.set(wx, 0.02, wz);
-    group.add(wheel);
+  const onStage = isHall() && partShown(sceneState, 'stage');
+  _stageLamps.forEach((l, i) => {
+    l.intensity = onStage ? 1 : 0;
+    l.position.set(i ? 2.5 : -2.5, H * 0.85, stage.position.z + 4);
+    l.target.position.set(0, stage.height + 1, stage.position.z);
   });
-
-  return group;
 }
 
-function buildRoundMeetingZone(centerX, centerZ) {
-  const group = new THREE.Group();
-  group.position.set(centerX, 0, centerZ);
+// Builders use plain sRGB hex colours, but this three.js version lights them as
+// linear values, which washes deep tones out (crimson turned pink). Convert each
+// material once. Loaded GLB materials are already linear and are pre-registered.
+const _linearMaterials = new WeakSet();
+const THEME_ENV_INTENSITY = { evening: 0.55, daylight: 0.9, royal: 0.35, cyber: 0.3 };
 
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x3d271d, roughness: 0.3, metalness: 0.1, normalMap: pbrTextures.woodRoughness });
-  const pedestalMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.9, roughness: 0.2 });
-
-  const tableTop = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.04, 32), woodMat);
-  tableTop.position.y = 0.73;
-  tableTop.castShadow = true;
-  group.add(tableTop);
-
-  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.22, 0.71, 24), pedestalMat);
-  pedestal.position.y = 0.355;
-  group.add(pedestal);
-
-  const baseDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.02, 32), pedestalMat);
-  baseDisc.position.y = 0.01;
-  group.add(baseDisc);
-
-  const chairMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
-  const chairLegMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.18 });
-
-  for (let c = 0; c < 4; c++) {
-    const angle = (c / 4) * Math.PI * 2;
-    const cDist = 0.95;
-    const cx = Math.cos(angle) * cDist;
-    const cz = Math.sin(angle) * cDist;
-
-    const mChair = new THREE.Group();
-    mChair.position.set(cx, 0, cz);
-    mChair.rotation.y = -angle - Math.PI / 2;
-
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.44), chairMat);
-    seat.position.y = 0.45;
-    seat.castShadow = true;
-    mChair.add(seat);
-
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.42, 0.04), chairMat);
-    back.position.set(0, 0.68, -0.2);
-    back.rotation.x = -0.1;
-    mChair.add(back);
-
-    [[-0.18, -0.18, -0.12], [0.18, -0.18, 0.12], [-0.18, 0.18, -0.12], [0.18, 0.18, 0.12]].forEach(([lx, lz, tilt]) => {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.01, 0.45, 8), chairLegMat);
-      leg.position.set(lx, 0.225, lz);
-      leg.rotation.z = tilt;
-      mChair.add(leg);
+function finalizeMaterials(root = scene, envIntensity = THEME_ENV_INTENSITY[sceneState.lighting.theme] || 0.55) {
+  root.traverse(o => {
+    if (!o.material) return;
+    [].concat(o.material).forEach(m => {
+      if ('envMapIntensity' in m) m.envMapIntensity = envIntensity;
+      if (_linearMaterials.has(m)) return;
+      _linearMaterials.add(m);
+      if (m.color) m.color.convertSRGBToLinear();
+      if (m.emissive) m.emissive.convertSRGBToLinear();
+      if (m.userData.gain) m.color.multiplyScalar(m.userData.gain); // makes up for the photo texture on it
     });
-
-    group.add(mChair);
-  }
-
-  return group;
-}
-
-function buildPottedPlant(x, z, type) {
-  const group = new THREE.Group();
-  group.position.set(x, 0, z);
-
-  const potMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.6 });
-
-  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.48, 16), potMat);
-  pot.position.y = 0.24;
-  pot.castShadow = true;
-  group.add(pot);
-
-  const leafCount = type === "monstera" ? 8 : 12;
-  for (let l = 0; l < leafCount; l++) {
-    const lAngle = (l / leafCount) * Math.PI * 2;
-    const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.01, 0.38), leafMat);
-    leaf.position.set(Math.cos(lAngle) * 0.12, 0.55 + (l % 4) * 0.12, Math.sin(lAngle) * 0.12);
-    leaf.rotation.y = lAngle;
-    leaf.rotation.x = 0.45;
-    leaf.castShadow = true;
-    group.add(leaf);
-  }
-
-  return group;
-}
-
-function buildLinearPendantLight(x, y, z) {
-  const group = new THREE.Group();
-  group.position.set(x, y, z);
-
-  const fixtureMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.9, roughness: 0.15 });
-  const ledMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8ee, emissiveIntensity: 1.4 });
-
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.05, 0.06), fixtureMat);
-  group.add(bar);
-
-  const led = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 0.04), ledMat);
-  led.position.y = -0.026;
-  led.rotation.x = Math.PI / 2;
-  group.add(led);
-
-  [-1.2, 1.2].forEach(wx => {
-    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.9, 6), fixtureMat);
-    wire.position.set(wx, 0.45, 0);
-    group.add(wire);
   });
-
-  return group;
 }
 
-function buildHaloRingPendant(x, y, z) {
-  const group = new THREE.Group();
-  group.position.set(x, y, z);
-
-  const ringMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.95, roughness: 0.15 });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.025, 16, 32), ringMat);
-  ring.rotation.x = Math.PI / 2;
-  group.add(ring);
-
-  const pLight = new THREE.PointLight(0xffecd2, 1.6, 8);
-  pLight.position.y = -0.2;
-  group.add(pLight);
-  pointLights.push(pLight);
-
-  return group;
+// Soft studio surroundings for reflections; without them metals render near black.
+function buildEnvironment(targetRenderer) {
+  const env = new THREE.Scene();
+  const panel = (color, strength, w, h, d, x, y, z, side = THREE.FrontSide) => {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), side })
+    );
+    mesh.position.set(x, y, z);
+    env.add(mesh);
+  };
+  panel(0x8a7f72, 1, 20, 10, 20, 0, 4, 0, THREE.BackSide);
+  panel(0xfff1dc, 7, 8, 0.2, 8, 0, 8.6, 0);
+  panel(0xffe2b8, 4, 0.2, 4, 10, -9.5, 4, 0);
+  panel(0xe6efff, 4, 0.2, 4, 10, 9.5, 4, 0);
+  const pmrem = new THREE.PMREMGenerator(targetRenderer);
+  const texture = pmrem.fromScene(env, 0.04).texture;
+  pmrem.dispose();
+  disposeTree(env);
+  return texture;
 }
 
-// ============================================================================
-// 🎨 ELASTIC DECOR CATALOG LOOKUP HELPERS
-// ============================================================================
 function getTableWrapInfo(typeId) {
   const defaultList = [
     { id: "gold_brocade_zari", name: "Gold Brocade Zari Wrap", rate_usd: 48.0, hex: 13938487, roughness: 0.35, metalness: 0.65 },
@@ -786,6 +328,15 @@ function getFlooringMaterialInfo(typeId) {
   return catalog.find(f => f.id === normId) || catalog[0];
 }
 
+// The floor's material, with its picture repeated to fit a floor of this size in metres
+function floorMaterial(style, width, length, polished) {
+  const info = getFlooringMaterialInfo(style);
+  return Surfaces.floor(new THREE.MeshStandardMaterial({
+    color: style === 'dark_marble' ? 0x24262d : info.color_hex, roughness: Math.max(polished ? 0.26 : 0.3, info.roughness),
+    metalness: info.metalness * (polished ? 0.4 : 0.2)
+  }), style, width, length);
+}
+
 function getFloralBloomInfo(typeId) {
   const defaultList = [
     { id: "luxury_peonies", name: "Imported Dutch Peonies & Orchids", price_usd: 1100.0, color_hex: 16753350 },
@@ -802,150 +353,98 @@ function getFloralBloomInfo(typeId) {
   return catalog.find(b => b.id === normId) || catalog[2];
 }
 
-function getLightingTierInfo(typeId) {
-  const defaultList = [
-    { id: "palace_chandeliers", name: "Grand Palace Crystal Chandelier Symphony", price_usd: 2800.0 },
-    { id: "dmx_moving_beams", name: "Intelligent DMX Moving Stage Beams & LED", price_usd: 1600.0 },
-    { id: "golden_pinspots", name: "Warm Golden Banquet Pinspots", price_usd: 850.0 },
-    { id: "ambient_led", name: "Ambient Architectural Perimeter LED", price_usd: 400.0 }
-  ];
-  const catalog = (itemCatalogDB && itemCatalogDB.elastic_decor_catalog && itemCatalogDB.elastic_decor_catalog.venue_lighting_tiers) || defaultList;
-  return catalog.find(l => l.id === typeId) || catalog[0];
-}
-
 // ============================================================================
 // 🏛️ BANQUET HALL COMPONENT BUILDERS
 // ============================================================================
 function renderBanquetHall() {
-  const { width, length, height, floorStyle } = sceneState.room;
-  ceilingGroup = new THREE.Group();
-  wallsGroup = new THREE.Group();
-  windowsGroup = new THREE.Group();
-  scene.add(ceilingGroup);
-  scene.add(wallsGroup);
-  scene.add(windowsGroup);
-
-  const floorInfo = getFlooringMaterialInfo(floorStyle);
-  const floorMat = new THREE.MeshStandardMaterial({
-    color: floorInfo.color_hex,
-    roughness: floorInfo.roughness,
-    metalness: floorInfo.metalness,
-    normalMap: pbrTextures.marbleNormal,
-    roughnessMap: pbrTextures.woodRoughness
-  });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, length), floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  scene.add(floor);
-  active3DObjects.push(floor);
-  vpTagObject(floor, 'venue_flooring', 'flooring', {});
-
-  const goldBorderMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.88, roughness: 0.18 });
-  const fBorder = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.8, length - 0.8), new THREE.MeshBasicMaterial({ color: 0xd4af37, wireframe: true }));
-  fBorder.rotation.x = -Math.PI / 2;
-  fBorder.position.y = 0.002;
-  scene.add(fBorder);
-  active3DObjects.push(fBorder);
-
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0xf0efe8, roughness: 0.65 });
-  const bWall = new THREE.Mesh(new THREE.PlaneGeometry(width, height), wallMat);
-  bWall.position.set(0, height / 2, -length / 2);
-  wallsGroup.add(bWall);
-
-  const fWall = new THREE.Mesh(new THREE.PlaneGeometry(width, height), wallMat);
-  fWall.position.set(0, height / 2, length / 2);
-  fWall.rotation.y = Math.PI;
-  wallsGroup.add(fWall);
-
-  const lWall = new THREE.Mesh(new THREE.PlaneGeometry(length, height), wallMat);
-  lWall.position.set(-width / 2, height / 2, 0);
-  lWall.rotation.y = Math.PI / 2;
-  wallsGroup.add(lWall);
-
-  const rWall = new THREE.Mesh(new THREE.PlaneGeometry(length, height), wallMat);
-  rWall.position.set(width / 2, height / 2, 0);
-  rWall.rotation.y = -Math.PI / 2;
-  wallsGroup.add(rWall);
-
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(width, length), new THREE.MeshStandardMaterial({ color: 0x181a20, roughness: 0.8 }));
-  ceiling.position.set(0, height, 0);
-  ceiling.rotation.x = Math.PI / 2;
-  ceilingGroup.add(ceiling);
-
-  const winCount = sceneState.windows.count || 14;
-  const sideCount = Math.floor(winCount / 2);
-  const zStep = (length * 0.8) / Math.max(1, sideCount - 1);
-
-  for (let i = 0; i < sideCount; i++) {
-    const zPos = -length * 0.4 + i * zStep;
-    windowsGroup.add(createArchedGardenWindow(-width / 2 + 0.05, zPos, Math.PI / 2, sceneState.windows.height));
-    windowsGroup.add(createArchedGardenWindow(width / 2 - 0.05, zPos, -Math.PI / 2, sceneState.windows.height));
-  }
-
+  const { width, length, height, floorStyle, wallColor } = sceneState.room;
   ensureSpatialCoordinates(false);
 
-  // Walkway rendered from explicit position
-  const ww = sceneState.walkway;
-  const wwPos = ww.position || { x: 0, y: 0.02, z: 2.0 };
-  const wwMat = new THREE.MeshStandardMaterial({
-    color: ww.style === 'red_carpet' ? 0x991b1b : (ww.style === 'wood_runner' ? 0x3e2723 : 0x09090b),
-    roughness: ww.style === 'red_carpet' ? 0.85 : 0.15,
-    metalness: ww.style === 'black_marble_gold_inlay' ? 0.3 : 0.05
-  });
-  const walkway = new THREE.Mesh(new THREE.PlaneGeometry(ww.width, length * 0.8), wwMat);
-  walkway.rotation.x = -Math.PI / 2;
-  walkway.position.set(wwPos.x, wwPos.y, wwPos.z);
-  walkway.receiveShadow = true;
-  vpTagObject(walkway, 'aisle_walkway', 'walkway', {});
-  scene.add(walkway);
-  active3DObjects.push(walkway);
-
-  // Gold Trim on Walkway
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.95, roughness: 0.1 });
-  [-ww.width / 2, ww.width / 2].forEach(tx => {
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.015, length * 0.8), trimMat);
-    trim.position.set(wwPos.x + tx, wwPos.y + 0.01, wwPos.z);
-    scene.add(trim);
-    active3DObjects.push(trim);
+  scenePart('floor', [width, length, floorStyle, !!itemCatalogDB], g => {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, length), floorMaterial(floorStyle, width, length, true));
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    vpTagObject(floor, 'venue_flooring', 'flooring', {});
+    g.add(floor);
   });
 
-  // Stage rendered from explicit stage.position
-  const stg = sceneState.stage;
-  const stgPos = stg.position || { x: 0, y: 0.3, z: -length / 2 + stg.depth / 2 + 0.5 };
-  if (!stg.position) stg.position = stgPos;
-  const stageGroup = createCustomStage(stg, height);
-  scene.add(stageGroup);
-  active3DObjects.push(stageGroup);
+  scenePart('walls', [width, length, height, wallColor], g => {
+    const mat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.65 });
+    [[width, 0, -length / 2, 0], [width, 0, length / 2, Math.PI], [length, -width / 2, 0, Math.PI / 2], [length, width / 2, 0, -Math.PI / 2]].forEach(([w, x, z, turn]) => {
+      const wall = new THREE.Mesh(new THREE.PlaneGeometry(w, height), mat);
+      wall.position.set(x, height / 2, z);
+      wall.rotation.y = turn;
+      g.add(wall);
+    });
+    g.add(builtModel('trim', [width, length, height], () => Models.hallTrim({ width, length, height })));
+  });
 
-  // Chandeliers rendered from explicit chandeliers.positions
+  scenePart('windows', [width, length, sceneState.windows], g => {
+    const perSide = Math.floor(sceneState.windows.count / 2), step = length * 0.8 / Math.max(1, perSide - 1);
+    const model = builtModel('window', [sceneState.windows.height], () => Models.windowUnit(sceneState.windows.height));
+    for (let i = 0; i < perSide; i++) [-1, 1].forEach(side => {
+      const win = model.clone();
+      win.position.set(side * (width / 2 - 0.05), 0, -length * 0.4 + i * step);
+      win.rotation.y = -side * Math.PI / 2;
+      g.add(win);
+    });
+  });
+
   const ch = sceneState.chandeliers;
-  sceneState.chandeliers.positions.forEach(cp => {
-    const chandelierObj = buildCustomChandelier(cp.x, cp.y, cp.z, ch.style);
-    ceilingGroup.add(chandelierObj);
+  scenePart('ceiling', [width, length, height, ch.style, ch.positions, !!customModel('chandelier')], g => {
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(width, length), new THREE.MeshStandardMaterial({ color: 0xefe6d6, roughness: 0.9 }));
+    ceiling.position.y = height;
+    ceiling.rotation.x = Math.PI / 2;
+    g.add(ceiling);
+    const model = customModel('chandelier') || builtModel('chandelier', [ch.style], () => Models.chandelier({ style: ch.style }));
+    ch.positions.forEach(p => {
+      const one = model.clone(), holder = new THREE.Group();
+      holder.add(one);
+      holder.position.set(p.x, p.y, p.z);
+      vpTagObject(holder, 'chandelier_crystal', 'chandelier', {});
+      g.add(holder);
+    });
   });
 
-  // Tables rendered from explicit tables.positions
-  sceneState.tables.positions.forEach(tp => {
-    const tableUnit = buildCustomTableUnit(tp.x, tp.z, sceneState.chairs.countPerTable);
-    scene.add(tableUnit);
-    active3DObjects.push(tableUnit);
-  });
-
-  // Render Buffet Table if requested
-  if (sceneState.buffetTable && sceneState.buffetTable.hasBuffet) {
-    const buffetObj = buildBuffetTable(sceneState.buffetTable);
-    vpTagObject(buffetObj, 'buffet_station', 'buffet', {});
-    scene.add(buffetObj);
-    active3DObjects.push(buffetObj);
+  if (partShown(sceneState, 'aisle')) {
+    const ww = sceneState.walkway, full = length * 0.8, run = Math.min(ww.length, full); // a shorter aisle keeps its stage end in place
+    scenePart('aisle', [ww, length], g => {
+      const aisle = builtModel('aisle', [ww.width, run, ww.style], () => Models.aisle({ width: ww.width, length: run, style: ww.style }));
+      aisle.position.set(ww.position.x, 0.002, ww.position.z - (full - run) / 2);
+      vpTagObject(aisle, 'aisle_walkway', 'walkway', {});
+      g.add(aisle);
+    });
   }
 
-  gridHelper = new THREE.GridHelper(Math.max(width, length) * 1.1, 40, 0xd4af37, 0x2e3440);
-  gridHelper.position.y = 0.01;
-  scene.add(gridHelper);
+  if (partShown(sceneState, 'stage')) renderStage(sceneState.stage, height);
 
-  // Sync Live Scene Graph JSON schema with all colors and coordinates!
-  const jsonArea = document.getElementById('json-editor-area');
-  if (jsonArea) jsonArea.value = JSON.stringify(sceneState, null, 2);
+  // Every table is the same model; each copy only has its own place
+  const table = tableModel(), chairs = chairRingModel(), reach = tableReach() * 2;
+  scenePart('tables', [table.uuid, chairs.uuid, sceneState.tables.positions, reach], g => {
+    sceneState.tables.positions.forEach((p, i) => {
+      const unit = new THREE.Group();
+      unit.add(cloneTagged(table), cloneTagged(chairs), contactShadow(reach, reach));
+      unit.position.set(p.x, 0, p.z);
+      unit.userData.tableIndex = i;
+      g.add(unit);
+    });
+  });
+
+  if (sceneState.buffetTable && sceneState.buffetTable.hasBuffet) {
+    scenePart('buffet', [width, sceneState.tables.clothColor], g => {
+      const buffet = builtModel('buffet', [sceneState.tables.clothColor], () => Models.buffet({ clothColor: sceneState.tables.clothColor }));
+      buffet.position.set(-width / 2 + 0.9, 0, -2);
+      buffet.rotation.y = Math.PI / 2;
+      vpTagObject(buffet, 'buffet_station', 'buffet', {});
+      g.add(buffet);
+    });
+  }
+
+  scenePart('grid', [width, length], g => {
+    const grid = new THREE.GridHelper(Math.max(width, length) * 1.1, 40, 0xd4af37, 0x2e3440);
+    grid.position.y = 0.01;
+    g.add(grid);
+  });
 }
 
 function ensureSpatialCoordinates(forceRecalc = false) {
@@ -965,10 +464,10 @@ function ensureSpatialCoordinates(forceRecalc = false) {
   // Chandeliers spatial coordinates
   if (forceRecalc || !sceneState.chandeliers.positions || sceneState.chandeliers.positions.length !== sceneState.chandeliers.count) {
     sceneState.chandeliers.positions = [];
-    const chCount = sceneState.chandeliers.count || 5;
+    const chCount = sceneState.chandeliers.count;
     const chZStep = (length * 0.76) / Math.max(1, chCount - 1);
     for (let i = 0; i < chCount; i++) {
-      const chZ = -length * 0.38 + i * chZStep;
+      const chZ = chCount === 1 ? 0 : -length * 0.38 + i * chZStep;
       sceneState.chandeliers.positions.push({
         id: i + 1,
         x: 0,
@@ -1037,951 +536,188 @@ function computeTableCoords(pattern, count, width, length, walkwayWidth) {
     return coords.slice(0, count);
   }
 
-  // Special handling for discrete small table counts (Guaranteed Non-Colliding)
-  if (count === 1) {
-    return [[0, 1.0]];
-  }
-  if (count === 2) {
-    // 1 Table on Left Wing, 1 Table on Right Wing
-    const leftX = -walkwayWidth / 2 - 5.5; // -7.5m
-    const rightX = walkwayWidth / 2 + 5.5; // +7.5m
-    return [[leftX, 1.0], [rightX, 1.0]];
-  }
-  if (count === 4) {
-    const leftX = -walkwayWidth / 2 - 5.5;
-    const rightX = walkwayWidth / 2 + 5.5;
-    return [
-      [leftX, -6.0], [leftX, 6.0],
-      [rightX, -6.0], [rightX, 6.0]
-    ];
-  }
-  if (count === 6) {
-    // 3 Tables on Left Wing, 3 Tables on Right Wing (11m center spacing -> ZERO collision)
-    const leftX = -walkwayWidth / 2 - 5.5; // -7.5m
-    const rightX = walkwayWidth / 2 + 5.5; // +7.5m
-    return [
-      [leftX, -10.0], [leftX, 1.0], [leftX, 12.0],
-      [rightX, -10.0], [rightX, 1.0], [rightX, 12.0]
-    ];
-  }
-  if (count === 8) {
-    const leftX = -walkwayWidth / 2 - 5.5;
-    const rightX = walkwayWidth / 2 + 5.5;
-    return [
-      [leftX, -11.0], [leftX, -3.5], [leftX, 4.0], [leftX, 11.5],
-      [rightX, -11.0], [rightX, -3.5], [rightX, 4.0], [rightX, 11.5]
-    ];
-  }
-  if (count === 30) {
-    // 30 small banquet tables: 15 on Left Wing (3 cols x 5 rows), 15 on Right Wing (3 cols x 5 rows)
-    // Center Z range: -10.5m to +13.5m (stage is at z <= -14.5m -> ZERO COLLISION WITH PLATFORM!)
-    const leftCols = [-walkwayWidth / 2 - 2.2, -walkwayWidth / 2 - 5.7, -walkwayWidth / 2 - 9.2];
-    const rightCols = [walkwayWidth / 2 + 2.2, walkwayWidth / 2 + 5.7, walkwayWidth / 2 + 9.2];
-    const rows = 5;
-    const zSpan = maxZ - minZ;
-    const zStep = zSpan / (rows - 1);
-
-    for (let r = 0; r < rows; r++) {
-      const z = minZ + r * zStep;
-      leftCols.forEach(x => coords.push([parseFloat(x.toFixed(2)), parseFloat(z.toFixed(2))]));
-    }
-    for (let r = 0; r < rows; r++) {
-      const z = minZ + r * zStep;
-      rightCols.forEach(x => coords.push([parseFloat(x.toFixed(2)), parseFloat(z.toFixed(2))]));
-    }
-    return coords.slice(0, count);
-  }
-
-  // Default: dual_wing
-  const perWing = Math.ceil(count / 2);
-  const colsPerWing = perWing > 10 ? 3 : 2;
-  const rowsPerWing = Math.max(1, Math.ceil(perWing / colsPerWing));
-  const zStep = rowsPerWing > 1 ? (maxZ - minZ) / (rowsPerWing - 1) : 0;
-
-  const leftCols = colsPerWing === 3 
-    ? [-walkwayWidth / 2 - 2.2, -walkwayWidth / 2 - 5.7, -walkwayWidth / 2 - 9.2]
-    : [-walkwayWidth / 2 - 2.6, -walkwayWidth / 2 - 6.8];
-  const rightCols = colsPerWing === 3 
-    ? [walkwayWidth / 2 + 2.2, walkwayWidth / 2 + 5.7, walkwayWidth / 2 + 9.2]
-    : [walkwayWidth / 2 + 2.6, walkwayWidth / 2 + 6.8];
-
-  for (let r = 0; r < rowsPerWing; r++) {
-    const z = minZ + r * zStep;
-    leftCols.forEach(x => {
-      if (coords.length < perWing) coords.push([parseFloat(x.toFixed(2)), parseFloat(z.toFixed(2))]);
-    });
-  }
-  for (let r = 0; r < rowsPerWing; r++) {
-    const z = minZ + r * zStep;
-    rightCols.forEach(x => {
-      if (coords.length < count) coords.push([parseFloat(x.toFixed(2)), parseFloat(z.toFixed(2))]);
-    });
-  }
-
-  return coords.slice(0, count);
+  return seatingGrid(count, width, length, walkwayWidth);
 }
 
-function createArchedGardenWindow(x, z, rotY, height) {
-  const group = new THREE.Group();
-  group.position.set(x, 0, z);
-  group.rotation.y = rotY;
-
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.92, roughness: 0.18 });
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: 0.9, opacity: 1, transparent: true, roughness: 0.05, ior: 1.5 });
-
-  const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.1, height * 0.8, 2.2), frameMat);
-  winFrame.position.y = height * 0.45;
-  group.add(winFrame);
-
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(0.04, height * 0.76, 2.1), glassMat);
-  glass.position.y = height * 0.45;
-  group.add(glass);
-
-  return group;
+// How far a table with its chairs reaches from its centre
+function tableReach() {
+  const { radius, shape } = sceneState.tables;
+  return (shape === 'rectangular' ? radius * 1.25 : radius) + 0.8;
 }
 
-function createCustomStage(stg, roomHeight) {
-  const group = new THREE.Group();
-  const width = stg.width || 12.0;
-  const depth = stg.depth || 6.0;
-  const height = stg.height || 0.65;
-  const shape = stg.shape || "curved_front";
-  const floorColor = stg.floorColor || 0x1c1917;
-
-  const zPos = (stg.position && typeof stg.position.z === 'number') ? stg.position.z : -17.0;
-  group.position.set((stg.position && typeof stg.position.x === 'number') ? stg.position.x : 0, 0, zPos);
-
-  // 1. Stage Platform Riser with Shape & Materials
-  const stageBaseGroup = new THREE.Group();
-  const stageFloorMat = new THREE.MeshStandardMaterial({
-    color: floorColor,
-    roughness: 0.22,
-    metalness: 0.15
+// Every spot where a table fits: rows on both sides of the aisle, a walkway
+// between chair backs, clear of the stage and the buffet.
+function seatingSpots(width, length, walkwayWidth) {
+  const reach = tableReach(), pitch = reach * 2 + 0.4, stage = sceneState.stage;
+  const front = -length / 2 + (partShown(sceneState, 'stage') ? stage.depth + 2.2 : 0.5) + reach, back = length / 2 - 1 - reach;
+  const aisle = partShown(sceneState, 'aisle') ? walkwayWidth : 1.6;
+  const cols = Math.max(0, Math.floor((width / 2 - 0.35 - aisle / 2 - 0.2 - reach * 2) / pitch) + 1);
+  const rows = Math.max(0, Math.floor((back - front) / pitch) + 1);
+  const buffet = sceneState.buffetTable && sceneState.buffetTable.hasBuffet;
+  const spots = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) [-1, 1].forEach(side => {
+    const x = side * (aisle / 2 + 0.2 + reach + c * pitch), z = rows > 1 ? front + r * (back - front) / (rows - 1) : (front + back) / 2;
+    if (buffet && x - reach < -width / 2 + 1.7 && Math.abs(z + 2) < 2.2 + reach) return;
+    spots.push([x, z]);
   });
-  const goldTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xd4af37,
-    metalness: 0.92,
-    roughness: 0.15
+  return spots;
+}
+const hallCapacity = () => Math.min(60, seatingSpots(sceneState.room.width, sceneState.room.length, sceneState.walkway.width).length);
+
+// Few tables are spread out over the hall; many fill it from the front
+function seatingGrid(count, width, length, walkwayWidth) {
+  const spots = seatingSpots(width, length, walkwayWidth), step = Math.max(1, Math.floor(spots.length / 2 / Math.max(1, Math.ceil(count / 2))));
+  if (count > spots.length) sceneState.tables.count = spots.length; // never through a wall
+  const spread = [];
+  for (let i = 0; i < spots.length / 2; i += step) spread.push(spots[i * 2], spots[i * 2 + 1]);
+  return (spread.filter(Boolean).length >= count ? spread.filter(Boolean) : spots).slice(0, count);
+}
+
+
+function renderStage(stg, roomHeight) {
+  const { width, depth, height, position, steps, sofa, curtains, floralDecor } = stg;
+  const place = (name, inputs, itemId, type, y, z, build) => scenePart(name, [inputs, position.x, position.z, y, z], g => {
+    const model = builtModel(name, inputs, build);
+    model.position.set(position.x, y, position.z + z);
+    vpTagObject(model, itemId, type, {});
+    g.add(model);
   });
 
-  if (shape === "curved_front") {
-    // Rectangular base + curved front apron
-    const mainBox = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth * 0.75), stageFloorMat);
-    mainBox.position.set(0, height / 2, -depth * 0.125);
-    mainBox.receiveShadow = true;
-    mainBox.castShadow = true;
-    stageBaseGroup.add(mainBox);
+  const platform = { width, depth, height, shape: stg.shape, floorColor: stg.floorColor, stepCount: steps.count, stepWidth: steps.width };
+  place('stage', platform, 'stage_platform', 'stage', 0, 0, () => Models.stage(platform));
 
-    const apron = new THREE.Mesh(new THREE.CylinderGeometry(width * 0.5, width * 0.5, height, 32, 1, false, 0, Math.PI), stageFloorMat);
-    apron.position.set(0, height / 2, depth * 0.25);
-    apron.rotation.y = Math.PI;
-    apron.scale.set(1, 1, 0.45);
-    apron.receiveShadow = true;
-    stageBaseGroup.add(apron);
-  } else if (shape === "tiered_oval") {
-    const oval = new THREE.Mesh(new THREE.CylinderGeometry(width * 0.5, width * 0.52, height, 36), stageFloorMat);
-    oval.position.set(0, height / 2, 0);
-    oval.scale.set(1, 1, depth / width);
-    oval.receiveShadow = true;
-    stageBaseGroup.add(oval);
-  } else {
-    // Rectangular base
-    const riser = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), stageFloorMat);
-    riser.position.y = height / 2;
-    riser.receiveShadow = true;
-    riser.castShadow = true;
-    stageBaseGroup.add(riser);
+  if (partShown(sceneState, 'sofa')) {
+    const look = { count: sofa.count, fabricColor: sofa.fabricColor, frameColor: sofa.frameColor };
+    place('stage-sofa', look, 'stage_maharaja_sofa', 'stage_sofa', height, -0.2, () => Models.sofa(look));
   }
-
-  // Gold Trim Nosing along perimeter
-  const nosing = new THREE.Mesh(new THREE.BoxGeometry(width + 0.1, 0.04, depth + 0.1), goldTrimMat);
-  nosing.position.y = height + 0.02;
-  stageBaseGroup.add(nosing);
-
-  // Front Entrance Steps (2 steps)
-  const stepCount = (stg.steps && stg.steps.count) || 2;
-  const stepW = (stg.steps && stg.steps.width) || (width * 0.5);
-  for (let s = 1; s <= stepCount; s++) {
-    const sH = (height / (stepCount + 1)) * s;
-    const sDepth = 0.55;
-    const step = new THREE.Mesh(new THREE.BoxGeometry(stepW + (stepCount - s) * 0.4, sH, sDepth), stageFloorMat);
-    step.position.set(0, sH / 2, depth / 2 + (stepCount - s + 1) * sDepth - 0.2);
-    step.receiveShadow = true;
-    stageBaseGroup.add(step);
-
-    const stepNose = new THREE.Mesh(new THREE.BoxGeometry(stepW + (stepCount - s) * 0.4 + 0.04, 0.025, 0.04), goldTrimMat);
-    stepNose.position.set(0, sH + 0.012, step.position.z + sDepth / 2);
-    stageBaseGroup.add(stepNose);
+  // Curtains hang just inside the back edge, so the hall wall never hides them
+  if (partShown(sceneState, 'curtains')) {
+    const look = { width, color: stg.curtainColor, style: curtains.style, sheer: curtains.sheerOverlay, drop: Math.min(curtains.length, roomHeight - height - 0.6) };
+    place('stage-curtains', look, 'stage_curtains', 'stage_curtains', height, -depth / 2 + 0.3, () => Models.curtains(look));
   }
-
-  // Plush Stage Runner / Velvet Carpet on Platform
-  const carpetMat = new THREE.MeshStandardMaterial({ color: 0x8b1526, roughness: 0.82 });
-  const runner = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.7, depth * 0.75), carpetMat);
-  runner.rotation.x = -Math.PI / 2;
-  runner.position.set(0, height + 0.005, 0);
-  runner.receiveShadow = true;
-  stageBaseGroup.add(runner);
-
-  vpTagObject(stageBaseGroup, 'stage_platform', 'stage', {});
-  group.add(stageBaseGroup);
-
-  // 2. Royal Wedding Sofa / Mandap Thrones
-  const sofaConfig = stg.sofa || { count: 1, style: "royal_maharaja" };
-  const sofaObj = buildRoyalWeddingSofa(sofaConfig, height);
-  vpTagObject(sofaObj, 'stage_maharaja_sofa', 'stage_sofa', {});
-  group.add(sofaObj);
-
-  // 3. Stage Curtains & Backdrop
-  const curtainConfig = stg.curtains || { color: stg.curtainColor || 0x721121, length: 6.5, style: "swag_valance" };
-  const curtainObj = buildStageCurtains(curtainConfig, width, height, roomHeight);
-  vpTagObject(curtainObj, 'stage_curtains', 'stage_curtains', {});
-  group.add(curtainObj);
-
-  // 4. Floral Arch & Floral Installations
-  const floralConfig = stg.floralDecor || { hasFloralArches: true, archType: "double_corinthian_arch", flowerType: "white_roses_hydrangea" };
-  if (floralConfig.hasFloralArches !== false) {
-    const floralObj = buildFloralArchInstallation(floralConfig, width, height);
-    vpTagObject(floralObj, 'stage_floral_decor', 'floral_arch', {});
-    group.add(floralObj);
+  if (floralDecor.hasFloralArches && partShown(sceneState, 'arch')) {
+    const [primary, secondary] = stageFlowerColors(), look = { archType: floralDecor.archType, stageWidth: width, primary, secondary };
+    place('stage-arch', look, 'stage_floral_decor', 'floral_arch', height, -depth / 2 + 0.95, () => Models.floralArch(look));
   }
-
-  // 5. Stage Spotlights
-  const spotLight1 = new THREE.SpotLight(0xfff5ea, 2.2, 14, Math.PI / 3.5, 0.4);
-  spotLight1.position.set(-2.5, roomHeight * 0.85, 4.0);
-  spotLight1.target.position.set(0, height + 1.0, 0);
-  group.add(spotLight1);
-  group.add(spotLight1.target);
-  pointLights.push(spotLight1);
-
-  const spotLight2 = new THREE.SpotLight(0xffecd2, 2.2, 14, Math.PI / 3.5, 0.4);
-  spotLight2.position.set(2.5, roomHeight * 0.85, 4.0);
-  spotLight2.target.position.set(0, height + 1.0, 0);
-  group.add(spotLight2);
-  group.add(spotLight2.target);
-  pointLights.push(spotLight2);
-
-  return group;
 }
 
-function buildRoyalWeddingSofa(sofaConfig, stageHeight) {
-  const sofaGroup = new THREE.Group();
-  sofaGroup.position.set(0, stageHeight, -0.2); // Centered on stage
-
-  const count = sofaConfig.count || 1;
-  const fabricColor = sofaConfig.fabricColor || 0xfdfbf7; // Ivory Silk
-  const frameColor = sofaConfig.frameColor || 0xd4af37;   // Carved Gold
-
-  const fabricMat = new THREE.MeshStandardMaterial({ color: fabricColor, roughness: 0.68 });
-  const goldFrameMat = new THREE.MeshStandardMaterial({ color: frameColor, metalness: 0.92, roughness: 0.15 });
-
-  // Helper to build a single royal sofa unit (width, isCentral)
-  function createSofaUnit(w, d, h, isCentral = true) {
-    const unit = new THREE.Group();
-
-    // 1. Plinth / Carved Gold Base
-    const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), goldFrameMat);
-    base.position.y = 0.22;
-    base.castShadow = true;
-    unit.add(base);
-
-    // 4 Fluted Gold Cabriole Legs
-    [[-w / 2 + 0.12, -d / 2 + 0.12], [w / 2 - 0.12, -d / 2 + 0.12], [-w / 2 + 0.12, d / 2 - 0.12], [w / 2 - 0.12, d / 2 - 0.12]].forEach(([lx, lz]) => {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.025, 0.22, 12), goldFrameMat);
-      leg.position.set(lx, 0.11, lz);
-      leg.castShadow = true;
-      unit.add(leg);
-    });
-
-    // 2. Thick Tufted Seat Cushion
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(w - 0.06, 0.18, d - 0.06), fabricMat);
-    seat.position.y = 0.37;
-    seat.castShadow = true;
-    unit.add(seat);
-
-    // 3. High-Back Arch with Carved Gold Filigree Crest
-    const backH = isCentral ? 1.25 : 1.05;
-    const backrest = new THREE.Mesh(new THREE.BoxGeometry(w - 0.1, backH, 0.14), fabricMat);
-    backrest.position.set(0, 0.46 + backH / 2, -d / 2 + 0.08);
-    backrest.castShadow = true;
-    unit.add(backrest);
-
-    // Tufted buttons on backrest (procedural gold dots)
-    const btnRows = isCentral ? 3 : 2;
-    const btnCols = Math.max(2, Math.floor(w / 0.4));
-    for (let r = 0; r < btnRows; r++) {
-      for (let c = 0; c < btnCols; c++) {
-        const bx = -w / 2 + 0.25 + c * ((w - 0.5) / Math.max(1, btnCols - 1));
-        const by = 0.55 + r * 0.28;
-        const btn = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), goldFrameMat);
-        btn.position.set(bx, by, -d / 2 + 0.16);
-        unit.add(btn);
-      }
-    }
-
-    // Carved Gold Crest / Crown on Top of Backrest
-    const crest = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, w + 0.08, 16), goldFrameMat);
-    crest.rotation.z = Math.PI / 2;
-    crest.position.set(0, 0.46 + backH + 0.04, -d / 2 + 0.08);
-    unit.add(crest);
-
-    // Crown Medallion in Center
-    const crown = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.32, 16), goldFrameMat);
-    crown.position.set(0, 0.46 + backH + 0.2, -d / 2 + 0.08);
-    unit.add(crown);
-
-    // 4. Scrolled Armrests on Left & Right
-    [-w / 2 + 0.06, w / 2 - 0.06].forEach((ax, idx) => {
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, d - 0.1, 16), goldFrameMat);
-      arm.rotation.x = Math.PI / 2;
-      arm.position.set(ax, 0.58, 0);
-      unit.add(arm);
-
-      const armPad = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, d - 0.16, 16), fabricMat);
-      armPad.rotation.x = Math.PI / 2;
-      armPad.position.set(ax, 0.61, 0);
-      unit.add(armPad);
-    });
-
-    // 5. Cylindrical Bolster Cushions (Pillows)
-    const bolsterMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.4 });
-    [-w / 2 + 0.24, w / 2 - 0.24].forEach(bx => {
-      const bolster = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.36, 16), bolsterMat);
-      bolster.rotation.x = Math.PI / 2;
-      bolster.position.set(bx, 0.52, -0.04);
-      unit.add(bolster);
-    });
-
-    return unit;
-  }
-
-  // Central Grand Loveseat (width = 2.4m)
-  const centralSofa = createSofaUnit(2.4, 0.85, 1.4, true);
-  sofaGroup.add(centralSofa);
-
-  // If sofa.count >= 2, add flanking matching single chairs
-  if (count >= 2) {
-    const leftThrone = createSofaUnit(0.9, 0.8, 1.2, false);
-    leftThrone.position.set(-1.8, 0, 0.15);
-    leftThrone.rotation.y = 0.25; // Slightly angled inward
-    sofaGroup.add(leftThrone);
-
-    if (count >= 3) {
-      const rightThrone = createSofaUnit(0.9, 0.8, 1.2, false);
-      rightThrone.position.set(1.8, 0, 0.15);
-      rightThrone.rotation.y = -0.25; // Slightly angled inward
-      sofaGroup.add(rightThrone);
-    }
-  }
-
-  return sofaGroup;
+// [main, second] flower colours for the stage arch and table centrepieces.
+function stageFlowerColors() {
+  const floral = sceneState.stage.floralDecor || {};
+  if (floral.flowerColorHex) return [parseInt(floral.flowerColorHex.replace('#', ''), 16), floral.flowerSecondHex ? parseInt(floral.flowerSecondHex.slice(1), 16) : 0xffffff];
+  return Models.FLOWERS[floral.flowerType] || Models.FLOWERS[floral.flowerTier] || Models.FLOWERS.white_roses_hydrangea;
 }
 
-function buildFloralArchInstallation(floralConfig, stageWidth, stageHeight) {
-  const floralGroup = new THREE.Group();
-  floralGroup.position.set(0, stageHeight, -stageWidth * 0.15 - 0.5);
-
-  const flowerType = floralConfig.flowerType || "white_roses_hydrangea";
-  const archType = floralConfig.archType || "double_corinthian_arch";
-
-  // Palette based on flowerType
-  let pFlowerHex = 0xffffff;   // White
-  let sFlowerHex = 0xffe4e6;   // Soft Pink / Cream
-  
-  if (floralConfig.flowerColorHex) {
-    // If a custom hex color is provided, override the primary color
-    pFlowerHex = parseInt(floralConfig.flowerColorHex.replace('#', '0x'));
-    sFlowerHex = 0xffffff; // Default secondary to white to contrast
-  } else if (flowerType === "red_roses" || flowerType === "red_roses_orchid") {
-    pFlowerHex = 0x991b1b;     // Crimson Rose
-    sFlowerHex = 0xc026d3;     // Purple Orchid
-  } else if (flowerType === "marigold_jasmine" || flowerType === "marigold") {
-    pFlowerHex = 0xf59e0b;     // Orange Marigold
-    sFlowerHex = 0xfef08a;     // Yellow/White Jasmine
-  } else if (flowerType === "blush_peony") {
-    pFlowerHex = 0xfbcfe8;     // Blush Peony
-    sFlowerHex = 0xffffff;     // White Blossom
-  } else if (flowerType === "sunflower") {
-    pFlowerHex = 0xfacc15;     // Bright Yellow
-    sFlowerHex = 0x854d0e;     // Brown Center
-  } else if (flowerType === "lotus") {
-    pFlowerHex = 0xf472b6;     // Pink Lotus
-    sFlowerHex = 0x14b8a6;     // Teal leaves/water feel
-  } else if (flowerType === "lily") {
-    pFlowerHex = 0xffffff;
-    sFlowerHex = 0xffe4e6;
-  }
-
-  const pFlowerMat = new THREE.MeshStandardMaterial({ color: pFlowerHex, roughness: 0.65 });
-  const sFlowerMat = new THREE.MeshStandardMaterial({ color: sFlowerHex, roughness: 0.65 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72 });
-  const goldColumnMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.15 });
-
-  if (archType === "monumental_circle") {
-    // Grand Golden Ring Arch (Radius = 3.2m)
-    const ringRadius = 3.2;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(ringRadius, 0.08, 16, 64), goldColumnMat);
-    ring.position.set(0, ringRadius * 0.9, 0);
-    floralGroup.add(ring);
-
-    // Dense clusters of flowers along the upper arc
-    const flowerClusters = 48;
-    for (let f = 0; f < flowerClusters; f++) {
-      const angle = Math.PI * 0.15 + (f / flowerClusters) * Math.PI * 1.7;
-      const fx = Math.cos(angle) * ringRadius;
-      const fy = ringRadius * 0.9 + Math.sin(angle) * ringRadius;
-      const fz = (Math.random() - 0.5) * 0.25;
-
-      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.12 + Math.random() * 0.08, 12, 12), f % 2 === 0 ? pFlowerMat : sFlowerMat);
-      fl.position.set(fx, fy, fz);
-      floralGroup.add(fl);
-
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.01, 0.22), leafMat);
-      leaf.position.set(fx + (Math.random() - 0.5) * 0.15, fy - 0.08, fz);
-      leaf.rotation.set(Math.random(), Math.random(), Math.random());
-      floralGroup.add(leaf);
-    }
-  } else {
-    // Double Corinthian Columns with Top Floral Header
-    const colSpacing = stageWidth * 0.45;
-    [-colSpacing, colSpacing].forEach(cx => {
-      // Fluted Pillar
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 4.8, 24), goldColumnMat);
-      pillar.position.set(cx, 2.4, 0);
-      pillar.castShadow = true;
-      floralGroup.add(pillar);
-
-      // Capital & Base
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.24, 0.7), goldColumnMat);
-      cap.position.set(cx, 4.8, 0);
-      floralGroup.add(cap);
-
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.25, 0.75), goldColumnMat);
-      base.position.set(cx, 0.125, 0);
-      floralGroup.add(base);
-
-      // Pillar floral cascades
-      for (let p = 0; p < 18; p++) {
-        const py = 1.0 + p * 0.2;
-        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), p % 2 === 0 ? pFlowerMat : sFlowerMat);
-        fl.position.set(cx + Math.cos(p) * 0.28, py, Math.sin(p) * 0.28);
-        floralGroup.add(fl);
-      }
-    });
-
-    // Top Arch Beam connecting columns
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(colSpacing * 2 + 0.6, 0.22, 0.5), goldColumnMat);
-    beam.position.set(0, 4.9, 0);
-    floralGroup.add(beam);
-
-    // Dense Top Floral Header
-    const topCount = 36;
-    for (let t = 0; t < topCount; t++) {
-      const tx = -colSpacing + (t / topCount) * (colSpacing * 2);
-      const ty = 5.1 + (Math.random() - 0.5) * 0.2;
-      const tz = (Math.random() - 0.5) * 0.3;
-
-      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.14 + Math.random() * 0.08, 10, 10), t % 3 === 0 ? pFlowerMat : sFlowerMat);
-      fl.position.set(tx, ty, tz);
-      floralGroup.add(fl);
-
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.01, 0.26), leafMat);
-      leaf.position.set(tx, ty - 0.12, tz + 0.1);
-      leaf.rotation.x = 0.5;
-      floralGroup.add(leaf);
-    }
-  }
-
-  return floralGroup;
-}
-
-function buildStageCurtains(curtainConfig, stageWidth, stageHeight, roomHeight) {
-  const curtainGroup = new THREE.Group();
-  const dropLength = curtainConfig.length || 6.5;
-  const curtainHex = curtainConfig.color || 0x721121;
-  const curtainZ = -stageWidth * 0.22 - 0.8;
-  curtainGroup.position.set(0, stageHeight, curtainZ);
-
-  const velvetMat = new THREE.MeshStandardMaterial({ color: curtainHex, roughness: 0.78 });
-  const goldPelmetMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.92, roughness: 0.15 });
-  const sheerMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    transmission: 0.82,
-    opacity: 0.88,
-    transparent: true,
-    roughness: 0.2
+// Clone an object and carry over its click-to-customize tags.
+function cloneTagged(source) {
+  const copy = source.clone();
+  const from = [], to = [];
+  source.traverse(o => from.push(o));
+  copy.traverse(o => to.push(o));
+  from.forEach((o, i) => {
+    if (_vpClickableMap.has(o)) _vpClickableMap.set(to[i], _vpClickableMap.get(o));
   });
-
-  // 1. Top Grand Gold Pelmet / Valance with Swags
-  const pelmetW = stageWidth * 1.1;
-  const pelmet = new THREE.Mesh(new THREE.BoxGeometry(pelmetW, 0.35, 0.2), goldPelmetMat);
-  pelmet.position.set(0, dropLength + 0.1, 0);
-  curtainGroup.add(pelmet);
-
-  // Swag Drapes below the pelmet
-  const swagCount = 5;
-  for (let s = 0; s < swagCount; s++) {
-    const sx = -pelmetW / 2 + (s + 0.5) * (pelmetW / swagCount);
-    const swag = new THREE.Mesh(new THREE.TorusGeometry(pelmetW / (swagCount * 2), 0.12, 12, 24, Math.PI), velvetMat);
-    swag.position.set(sx, dropLength - 0.05, 0.08);
-    curtainGroup.add(swag);
-  }
-
-  // 2. Translucent Sheer Silk Backdrop
-  if (curtainConfig.sheerOverlay !== false) {
-    const sheer = new THREE.Mesh(new THREE.PlaneGeometry(stageWidth * 0.85, dropLength), sheerMat);
-    sheer.position.set(0, dropLength / 2, -0.05);
-    curtainGroup.add(sheer);
-  }
-
-  // 3. Side Fluted Velvet Drapes with Gold Tiebacks
-  const drapeW = 1.6;
-  [-stageWidth / 2 + 0.3, stageWidth / 2 - 0.3].forEach((dx, idx) => {
-    // Pleated main drape
-    const drape = new THREE.Mesh(new THREE.CylinderGeometry(drapeW * 0.45, drapeW * 0.65, dropLength, 16), velvetMat);
-    drape.position.set(dx, dropLength / 2, 0);
-    curtainGroup.add(drape);
-
-    // Gold Tieback Cord & Tassel
-    const tieback = new THREE.Mesh(new THREE.TorusGeometry(drapeW * 0.52, 0.04, 12, 24), goldPelmetMat);
-    tieback.position.set(dx, dropLength * 0.45, 0.05);
-    tieback.rotation.x = Math.PI / 2;
-    curtainGroup.add(tieback);
-
-    const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 12), goldPelmetMat);
-    tassel.position.set(dx + (idx === 0 ? 0.3 : -0.3), dropLength * 0.45 - 0.2, 0.05);
-    curtainGroup.add(tassel);
-  });
-
-  return curtainGroup;
+  return copy;
 }
 
-function buildCustomChandelier(x, y, z, style) {
-  const group = new THREE.Group();
-  group.position.set(x, y, z);
 
-  if (sceneState.customModels && sceneState.customModels.chandelier) {
-    const customCh = sceneState.customModels.chandelier.clone();
-    group.add(customCh);
-    vpTagObject(group, 'chandelier_crystal', 'chandelier', {});
-    return group;
-  }
+// Merged chair geometry -> chair positions, so a click still selects one chair.
+const _chairSpots = new WeakMap();
 
-  const goldMat = new THREE.MeshStandardMaterial({
-    color: 0xd4af37,
-    metalness: 0.95,
-    roughness: 0.12
-  });
-
-  const crystalMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    transmission: 0.88,
-    roughness: 0.05,
-    ior: 1.55,
-    metalness: 0.05,
-    transparent: true,
-    opacity: 0.95
-  });
-
-  // Ceiling canopy rosette
-  const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.06, 24), goldMat);
-  canopy.position.y = 0;
-  group.add(canopy);
-
-  // Central suspension rod
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.85, 12), goldMat);
-  stem.position.y = -0.42;
-  group.add(stem);
-
-  if (style === "modern_rings") {
-    // ✨ SLEEK LED MODERN RINGS (Architectural Concentric Glowing Fixtures)
-    const ledGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xfff0cc,
-      emissive: 0xffe29a,
-      emissiveIntensity: 1.6,
-      roughness: 0.15,
-      metalness: 0.1
-    });
-
-    const ringConfigs = [
-      { r: 1.8, y: -0.45, tiltX: 0.12, tiltZ: 0.08 },
-      { r: 1.25, y: -0.85, tiltX: -0.15, tiltZ: -0.1 },
-      { r: 0.72, y: -1.25, tiltX: 0.05, tiltZ: 0.12 }
-    ];
-
-    ringConfigs.forEach((cfg) => {
-      const ringGroup = new THREE.Group();
-      ringGroup.position.y = cfg.y;
-      ringGroup.rotation.x = Math.PI / 2 + cfg.tiltX;
-      ringGroup.rotation.z = cfg.tiltZ;
-
-      // Outer gold housing
-      const outerRing = new THREE.Mesh(new THREE.TorusGeometry(cfg.r, 0.045, 16, 64), goldMat);
-      // Inner glowing LED tube
-      const innerRing = new THREE.Mesh(new THREE.TorusGeometry(cfg.r, 0.028, 16, 64), ledGlowMat);
-      innerRing.position.z = 0.01;
-      ringGroup.add(outerRing, innerRing);
-      group.add(ringGroup);
-
-      // 3 Suspension cables to canopy
-      for (let k = 0; k < 3; k++) {
-        const ang = (k / 3) * Math.PI * 2;
-        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, Math.abs(cfg.y), 6), goldMat);
-        cable.position.set(Math.cos(ang) * (cfg.r * 0.9), cfg.y / 2, Math.sin(ang) * (cfg.r * 0.9));
-        cable.rotation.z = -(Math.cos(ang) * (cfg.r * 0.9)) / Math.abs(cfg.y) * 0.5;
-        group.add(cable);
-      }
-    });
-
-  } else if (style === "classic_crystal") {
-    // 👑 CLASSIC CRYSTAL GLOBE & CANDLE ARMS
-    // Central faceted crystal orb
-    const globe = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 2), crystalMat);
-    globe.position.y = -0.85;
-    group.add(globe);
-
-    // Upper & Lower Decorative Filigree Caps
-    const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 0.14, 16), goldMat);
-    topCap.position.y = -0.55;
-    const botCap = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.12, 0.14, 16), goldMat);
-    botCap.position.y = -1.15;
-    group.add(topCap, botCap);
-
-    // Bottom teardrop finial
-    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 8), crystalMat);
-    finial.position.y = -1.35;
-    finial.rotation.x = Math.PI;
-    group.add(finial);
-
-    // 6 Curved Brass Candle Arms with Crystal Saucers & Candle Flames
-    const armCount = 6;
-    const armRadius = 1.15;
-    const flameMat = new THREE.MeshStandardMaterial({
-      color: 0xffe088,
-      emissive: 0xff9900,
-      emissiveIntensity: 2.2,
-      roughness: 0.2
-    });
-    const candleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
-
-    for (let i = 0; i < armCount; i++) {
-      const angle = (i / armCount) * Math.PI * 2;
-      const armX = Math.cos(angle) * armRadius;
-      const armZ = Math.sin(angle) * armRadius;
-      const armY = -0.85;
-
-      // Arm branch (horizontal bar)
-      const armBranch = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, armRadius * 0.9, 8), goldMat);
-      armBranch.position.set(armX * 0.5, armY, armZ * 0.5);
-      armBranch.rotation.y = -angle;
-      armBranch.rotation.z = Math.PI / 2;
-      group.add(armBranch);
-
-      // Crystal Saucer (Bobeche)
-      const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.06, 0.035, 12), crystalMat);
-      saucer.position.set(armX, armY + 0.08, armZ);
-      group.add(saucer);
-
-      // Candle Stick
-      const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.18, 10), candleMat);
-      candle.position.set(armX, armY + 0.18, armZ);
-      group.add(candle);
-
-      // Flame
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.08, 8), flameMat);
-      flame.position.set(armX, armY + 0.31, armZ);
-      group.add(flame);
-
-      // Hanging crystal teardrop from each saucer
-      const drop = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.18, 6), crystalMat);
-      drop.position.set(armX, armY + 0.01, armZ);
-      drop.rotation.x = Math.PI;
-      group.add(drop);
-    }
-
-  } else {
-    // 💎 IMPERIAL CASCADING CRYSTALS (4-Tier Opulent Cascades)
-    const tierParams = [
-      { r: 1.7, y: -0.42, drops: 20, dropLen: 0.36 },
-      { r: 1.25, y: -0.82, drops: 16, dropLen: 0.34 },
-      { r: 0.82, y: -1.22, drops: 12, dropLen: 0.32 },
-      { r: 0.42, y: -1.62, drops: 8, dropLen: 0.30 }
-    ];
-
-    tierParams.forEach((t) => {
-      // Golden Crown Ring
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(t.r, 0.032, 12, 48), goldMat);
-      ring.position.y = t.y;
-      ring.rotation.x = Math.PI / 2;
-      group.add(ring);
-
-      // Hanging faceted crystal pendants along the circumference
-      for (let j = 0; j < t.drops; j++) {
-        const theta = (j / t.drops) * Math.PI * 2;
-        const px = Math.cos(theta) * t.r;
-        const pz = Math.sin(theta) * t.r;
-
-        // Crystal pendant teardrop cone
-        const pendant = new THREE.Mesh(new THREE.ConeGeometry(0.045, t.dropLen, 6), crystalMat);
-        pendant.position.set(px, t.y - t.dropLen * 0.5, pz);
-        pendant.rotation.x = Math.PI;
-        group.add(pendant);
-
-        // Gold connector bead
-        const bead = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), goldMat);
-        bead.position.set(px, t.y, pz);
-        group.add(bead);
-      }
-    });
-
-    // Central bottom crystal finial
-    const centerFinial = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), crystalMat);
-    centerFinial.position.y = -1.95;
-    group.add(centerFinial);
-
-    // Radiant Gold Chains from top to tiers
-    for (let c = 0; c < 4; c++) {
-      const ang = (c / 4) * Math.PI * 2;
-      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 1.3, 6), goldMat);
-      chain.position.set(Math.cos(ang) * 0.85, -0.65, Math.sin(ang) * 0.85);
-      chain.rotation.z = Math.cos(ang) * 0.35;
-      chain.rotation.x = Math.sin(ang) * 0.35;
-      group.add(chain);
-    }
-  }
-
-  const light = new THREE.PointLight(
-    style === 'modern_rings' ? 0xfff2d4 : sceneState.chandeliers.lightColor,
-    style === 'modern_rings' ? 2.8 : 2.2,
-    18,
-    2
-  );
-  light.position.set(0, -1.2, 0);
-  light.castShadow = true;
-  group.add(light);
-  pointLights.push(light);
-
-  // Tag for click-to-customize
-  vpTagObject(group, 'chandelier_crystal', 'chandelier', {});
-
-  return group;
+function chairSelectionTarget(hit) {
+  const spots = _chairSpots.get(hit.object.geometry);
+  if (!spots) return null;
+  const local = hit.object.worldToLocal(hit.point.clone()).setY(0);
+  const nearest = spots.reduce((a, b) => (a.distanceTo(local) <= b.distanceTo(local) ? a : b));
+  const target = new THREE.Object3D();
+  target.position.copy(hit.object.localToWorld(nearest.clone()));
+  target.userData.selectionSize = 0.5;
+  return target;
 }
 
-function buildCustomTableUnit(x, z, chairCount) {
-  const table = buildSingleTableGroup(chairCount);
-  table.position.set(x, 0, z);
-  return table;
+function tableModel() {
+  const { tables, chairs } = sceneState, custom = customModel('table'), k = tables.radius / 0.9;
+  if (custom) return builtModel('own-table', [sceneState.customModels.table, k], () => {
+    const g = new THREE.Group(), own = custom.clone();
+    own.scale.set(k, 1, k);
+    g.add(own);
+    vpTagObject(g, 'table_banquet_round', 'table', {});
+    return g;
+  });
+  const look = {
+    shape: tables.shape || 'round', radius: tables.radius, height: tables.height, glassTop: tables.style === 'glass_gold',
+    clothColor: tables.clothColor, roughness: tables.wrapRoughness, metalness: tables.wrapMetalness,
+    napkinColor: chairs.sashColor || chairs.cushionColor, flowers: stageFlowerColors(), seats: chairs.countPerTable
+  };
+  return builtModel('table', look, () => {
+    const g = new THREE.Group();
+    g.add(Models.table(look));
+    vpTagObject(g, vpGetDbItemId('table'), 'table', {});
+    return g;
+  });
 }
 
-function buildSingleTableGroup(chairCount) {
-  const group = new THREE.Group();
-  const tStyle = sceneState.tables.style;
-  const tShape = sceneState.tables.shape || "round";
+// All chairs of one table, merged into a few meshes
+function chairRingModel() {
+  const { tables, chairs } = sceneState;
+  return builtModel('chairs', [tables.shape, tables.radius, chairs, sceneState.customModels.chair, !!customModel('chair')], () => buildChairRing(chairs.countPerTable));
+}
 
-  // Calculate table radius dynamically: small table (0.65m) for <= 4 chairs, large banquet table (radius 2.6m) for >= 16 chairs
-  const tableRadius = sceneState.tables.radius || (chairCount <= 4 ? 0.65 : (chairCount >= 16 ? 2.6 : (chairCount >= 12 ? 1.8 : 0.9)));
-  const tableHeight = sceneState.tables.height || 0.76;
+// Seats along the four sides in proportion to their length, never at a corner
+function rectangularSeat(i, count, w, d) {
+  const ends = Math.min(2, Math.floor(d / 0.6)) * (count > 4 ? 1 : 0), long = Math.max(1, Math.ceil((count - ends * 2) / 2));
+  const spread = (k, n, len) => (n === 1 ? 0 : (k - (n - 1) / 2) * Math.max(0.5, Math.min(0.75, len / n)));
+  if (i < long) return [spread(i, long, w), d / 2 + 0.42, Math.PI];
+  if (i < long * 2) return [spread(i - long, long, w), -d / 2 - 0.42, 0];
+  const k = i - long * 2;
+  return k % 2 ? [w / 2 + 0.42, spread(k >> 1, Math.max(1, ends), d), -Math.PI / 2] : [-w / 2 - 0.42, spread(k >> 1, Math.max(1, ends), d), Math.PI / 2];
+}
 
-  const wrapInfo = getTableWrapInfo(sceneState.tables.wrapType || "gold_brocade_zari");
-  const clothColor = sceneState.tables.clothColor || wrapInfo.hex;
-  const clothRoughness = sceneState.tables.wrapRoughness !== undefined ? sceneState.tables.wrapRoughness : wrapInfo.roughness;
-  const clothMetalness = sceneState.tables.wrapMetalness !== undefined ? sceneState.tables.wrapMetalness : wrapInfo.metalness;
-  const clothMat = new THREE.MeshStandardMaterial({
-    color: clothColor,
-    roughness: clothRoughness,
-    metalness: clothMetalness
-  });
-  
-  let topGeom, skirtGeom;
-  let lenX = tableRadius * 2, lenZ = tableRadius * 2;
-  
-  if (tShape === "square") {
-    topGeom = new THREE.BoxGeometry(lenX, 0.06, lenZ);
-    skirtGeom = new THREE.BoxGeometry(lenX * 0.98, tableHeight, lenZ * 0.98);
-  } else if (tShape === "rectangular") {
-    lenX = tableRadius * 2.5;
-    lenZ = tableRadius * 1.2;
-    topGeom = new THREE.BoxGeometry(lenX, 0.06, lenZ);
-    skirtGeom = new THREE.BoxGeometry(lenX * 0.98, tableHeight, lenZ * 0.98);
-  } else {
-    // round
-    topGeom = new THREE.CylinderGeometry(tableRadius, tableRadius, 0.06, 48);
-    skirtGeom = new THREE.CylinderGeometry(tableRadius * 0.98, tableRadius * 1.02, tableHeight, 48, 1, true);
-  }
-
-  const tableMeshGroup = new THREE.Group();
-
-  if (sceneState.customModels && sceneState.customModels.table) {
-    const customTable = sceneState.customModels.table.clone();
-    customTable.scale.set(tableRadius / 0.9, 1, tableRadius / 0.9);
-    tableMeshGroup.add(customTable);
-  } else if (tStyle === "glass_gold") {
-    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: 0.92, transparent: true, roughness: 0.05, ior: 1.5 });
-    const glassTop = new THREE.Mesh(topGeom, glassMat);
-    glassTop.position.y = tableHeight;
-    tableMeshGroup.add(glassTop);
-  } else {
-    const top = new THREE.Mesh(topGeom, clothMat);
-    top.position.y = tableHeight;
-    top.castShadow = true;
-    tableMeshGroup.add(top);
-
-    const skirt = new THREE.Mesh(skirtGeom, clothMat);
-    skirt.position.y = tableHeight / 2;
-    tableMeshGroup.add(skirt);
-
-    // Elegant centerpiece with flowers matching stage floral bloom tier
-    if (tableRadius >= 0.7) {
-      const centerpieceMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.88, roughness: 0.18 });
-      const vase = new THREE.Mesh(new THREE.CylinderGeometry(tableRadius * 0.12, tableRadius * 0.08, 0.22, 24), centerpieceMat);
-      vase.position.y = tableHeight + 0.11;
-      tableMeshGroup.add(vase);
-
-      let tcHex = 0x721121;
-      if (sceneState.stage.floralDecor && sceneState.stage.floralDecor.flowerTier) {
-        tcHex = getFloralBloomInfo(sceneState.stage.floralDecor.flowerTier).color_hex;
-      } else if (sceneState.stage.floralDecor && sceneState.stage.floralDecor.primaryColor) {
-        tcHex = sceneState.stage.floralDecor.primaryColor;
-      }
-
-      const flowerMat = new THREE.MeshStandardMaterial({ color: tcHex, roughness: 0.7 });
-      const flowers = new THREE.Mesh(new THREE.SphereGeometry(tableRadius * 0.18, 16, 16), flowerMat);
-      flowers.position.y = tableHeight + 0.28;
-      tableMeshGroup.add(flowers);
-    }
-  }
-
-  vpTagObject(tableMeshGroup, vpGetDbItemId('table'), 'table', {});
-  group.add(tableMeshGroup);
-
+function buildChairRing(chairCount) {
+  const tShape = sceneState.tables.shape || "round", tableRadius = sceneState.tables.radius;
+  const lenX = tableRadius * 2.5, lenZ = tShape === "rectangular" ? tableRadius * 1.2 : tableRadius * 2;
   // Position chairs around the table perimeter with adequate spacing
   const chairDist = chairCount <= 4 ? (tableRadius + 0.42) : (tableRadius + 0.55);
+  const chairTemplate = buildSingleChairMesh();
+  const chairs = new THREE.Group();
   for (let i = 0; i < chairCount; i++) {
     const angle = (i / chairCount) * Math.PI * 2;
     
     let cx = 0, cz = 0, rotY = 0;
     
     if (tShape === "square" || tShape === "rectangular") {
-      // simplified rectangular placement: project circle to rectangle perimeter
-      const px = Math.cos(angle);
-      const pz = Math.sin(angle);
-      const hwX = lenX / 2 + 0.3;
-      const hwZ = lenZ / 2 + 0.3;
-      
-      if (Math.abs(px) * hwZ > Math.abs(pz) * hwX) {
-        // Intersects X border
-        cx = px > 0 ? hwX : -hwX;
-        cz = pz * (hwX / Math.abs(px));
-        rotY = px > 0 ? -Math.PI/2 : Math.PI/2;
-      } else {
-        // Intersects Z border
-        cz = pz > 0 ? hwZ : -hwZ;
-        cx = px * (hwZ / Math.abs(pz));
-        rotY = pz > 0 ? 0 : Math.PI;
-      }
+      const w = tShape === "square" ? tableRadius * 2 : lenX, seat = rectangularSeat(i, chairCount, w, lenZ);
+      cx = seat[0]; cz = seat[1]; rotY = seat[2];
     } else {
       cx = Math.cos(angle) * chairDist;
       cz = Math.sin(angle) * chairDist;
       rotY = -angle - Math.PI / 2;
     }
 
-    const chair = buildSingleChairMesh();
+    const chair = chairTemplate.clone();
     chair.position.set(cx, 0, cz);
     chair.rotation.y = rotY;
-    vpTagObject(chair, vpGetDbItemId('chair'), 'chair', {});
-    group.add(chair);
+    chairs.add(chair);
   }
 
-  return group;
-}
-
-function buildBuffetTable(config) {
-  const group = new THREE.Group();
-  
-  // Placement: place at the back of the room (-z) but not colliding with the stage
-  // If stage is at -14, put buffet table along a side wall. Let's put it along left wall.
-  const pos = config.position || { x: -sceneState.room.width/2 + 1.5, y: 0, z: -2.0 };
-  const shape = config.shape || "rectangular";
-  const lenX = shape === "square" ? 2.0 : 4.0;
-  const lenZ = shape === "square" ? 2.0 : 1.2;
-  const height = 0.9; // Taller than sitting table
-
-  group.position.set(pos.x, pos.y, pos.z);
-  
-  const clothColor = config.color || sceneState.tables.clothColor;
-  const clothMat = new THREE.MeshStandardMaterial({ color: clothColor, roughness: 0.8 });
-  
-  // Table Top
-  const top = new THREE.Mesh(new THREE.BoxGeometry(lenX, 0.06, lenZ), clothMat);
-  top.position.y = height;
-  top.castShadow = true;
-  group.add(top);
-  
-  // Skirt
-  const skirt = new THREE.Mesh(new THREE.BoxGeometry(lenX * 0.98, height, lenZ * 0.98), clothMat);
-  skirt.position.y = height / 2;
-  group.add(skirt);
-  
-  // Add some Chafing Dishes (Food Containers)
-  const dishCount = shape === "square" ? 2 : 4;
-  const metalMat = new THREE.MeshStandardMaterial({ color: 0xc0c0c0, metalness: 0.9, roughness: 0.2 });
-  const step = lenX / (dishCount + 1);
-  for(let i=1; i<=dishCount; i++) {
-    const dx = -lenX/2 + i*step;
-    const dish = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.2, 0.4), metalMat);
-    dish.position.set(dx, height + 0.1, 0);
-    group.add(dish);
-    
-    // Dish Lid (half open)
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.6, 16, 1, false, 0, Math.PI));
-    lid.rotation.z = Math.PI/2;
-    lid.position.set(dx, height + 0.2, -0.1);
-    group.add(lid);
+  // Custom GLB chairs keep their own meshes; built-in ones are merged.
+  let seating = chairs;
+  if (!customModel('chair')) {
+    seating = Models.bake(chairs);
+    const spots = chairs.children.map(ch => ch.position.clone());
+    seating.children.forEach(m => _chairSpots.set(m.geometry, spots));
   }
-
-  return group;
+  vpTagObject(seating, vpGetDbItemId('chair'), 'chair', {});
+  return seating;
 }
 
 function buildSingleChairMesh() {
-  if (sceneState.customModels && sceneState.customModels.chair) {
-    const customChair = sceneState.customModels.chair.clone();
-    return customChair;
-  }
-
-  const frameColor = sceneState.chairs.frameColor;
-  const cushionColor = sceneState.chairs.cushionColor;
-
-  const frameMat = new THREE.MeshStandardMaterial({ color: frameColor, metalness: 0.88, roughness: 0.2 });
-  const cushionMat = new THREE.MeshStandardMaterial({ color: cushionColor, roughness: 0.72 });
-
-  const chair = new THREE.Group();
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.42), cushionMat);
-  seat.position.y = 0.44;
-  chair.add(seat);
-
-  [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]].forEach(([lx, lz]) => {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.012, 0.44, 8), frameMat);
-    leg.position.set(lx, 0.22, lz);
-    chair.add(leg);
+  if (customModel('chair')) return customModel('chair').clone();
+  const { style, frameColor, cushionColor, sashType, sashColor } = sceneState.chairs;
+  return Models.chair({
+    style, frameColor, cushionColor,
+    sashColor: sashColor || getChairSashInfo(sashType || "crimson_velvet").hex
   });
-
-  const backCushion = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.04, 16), cushionMat);
-  backCushion.rotation.x = Math.PI / 2;
-  backCushion.position.set(0, 0.75, -0.18);
-  chair.add(backCushion);
-
-  // 🎀 Chair Sash Wrap ribbon & bow around backrest
-  const sashInfo = getChairSashInfo(sceneState.chairs.sashType || "crimson_velvet");
-  const sashColor = sceneState.chairs.sashColor || sashInfo.hex;
-  const sashMat = new THREE.MeshStandardMaterial({ color: sashColor, roughness: 0.55, metalness: 0.15 });
-  const sashBand = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.185, 0.05, 16, 1, true), sashMat);
-  sashBand.rotation.x = Math.PI / 2;
-  sashBand.position.set(0, 0.75, -0.18);
-  chair.add(sashBand);
-  const sashKnot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), sashMat);
-  sashKnot.position.set(0, 0.75, -0.21);
-  chair.add(sashKnot);
-
-  return chair;
 }
 
 // ============================================================================
@@ -2173,7 +909,9 @@ function applyColorTemplate(templateId, notify = true) {
   if (!tpl) return;
 
   if (tpl.patch.stage) {
-    if (tpl.patch.stage.curtainColor !== undefined) sceneState.stage.curtainColor = tpl.patch.stage.curtainColor;
+    if (tpl.patch.stage.curtainColor !== undefined) {
+      sceneState.stage.curtainColor = tpl.patch.stage.curtainColor;
+    }
     if (tpl.patch.stage.sofa) {
       sceneState.stage.sofa = sceneState.stage.sofa || {};
       Object.assign(sceneState.stage.sofa, tpl.patch.stage.sofa);
@@ -2185,7 +923,7 @@ function applyColorTemplate(templateId, notify = true) {
   }
   if (tpl.patch.chairs) {
     if (tpl.patch.chairs.frameColor !== undefined) sceneState.chairs.frameColor = tpl.patch.chairs.frameColor;
-    if (tpl.patch.chairs.cushionColor !== undefined) sceneState.chairs.cushionColor = tpl.patch.chairs.cushionColor;
+    if (tpl.patch.chairs.cushionColor !== undefined) setCushion(tpl.patch.chairs.cushionColor);
     if (tpl.patch.chairs.sashType !== undefined) sceneState.chairs.sashType = tpl.patch.chairs.sashType;
     if (tpl.patch.chairs.sashColor !== undefined) sceneState.chairs.sashColor = tpl.patch.chairs.sashColor;
   }
@@ -2213,7 +951,7 @@ function applyColorTemplate(templateId, notify = true) {
     const toast = document.getElementById('ai-action-toast');
     const toastMsg = document.getElementById('toast-message');
     if (toast && toastMsg) {
-      toastMsg.textContent = `🎨 AI Color Template Applied: ${tpl.name} (${tpl.aestheticScore}% Harmony)`;
+      toastMsg.textContent = `Theme applied: ${tpl.name} (${tpl.aestheticScore}% Harmony)`;
       toast.classList.remove('hidden');
       setTimeout(() => toast.classList.add('hidden'), 3500);
     }
@@ -2248,10 +986,6 @@ function renderColorTemplatesModal() {
       `<div class="ct-swatch-box" style="background: ${s.hex};" title="${s.role}: ${s.name} (${s.hex})"></div>`
     ).join('');
 
-    const swatchLabelsHtml = tpl.swatches.map(s =>
-      `<span>${s.name.split(' ')[0]}</span>`
-    ).join('');
-
     card.innerHTML = `
       <div class="ct-card-header">
         <div class="ct-card-title-wrap">
@@ -2259,30 +993,19 @@ function renderColorTemplatesModal() {
           <span class="ct-card-occasion">${tpl.occasion}</span>
         </div>
         <span class="ct-harmony-tag${isCurrentMatch ? ' active' : ''}">
-          ${isCurrentMatch ? '✓ Active' : `${tpl.aestheticScore}% Synergy`}
+          ${isCurrentMatch ? '✓ Active' : `${tpl.aestheticScore}% match`}
         </span>
       </div>
 
       <div class="ct-swatch-strip">
         ${swatchesHtml}
       </div>
-      <div class="ct-swatch-labels">
-        ${swatchLabelsHtml}
-      </div>
-
       <p class="ct-card-desc">${tpl.vibe}</p>
-
-      <div class="ct-specs-chips">
-        <span class="ct-spec-chip">Drapes: ${tpl.swatches[0].name}</span>
-        <span class="ct-spec-chip">Chairs: ${tpl.swatches[1].name}</span>
-        <span class="ct-spec-chip">Tables: ${tpl.swatches[2].name}</span>
-        <span class="ct-spec-chip">Light: ${tpl.swatches[3].name}</span>
-      </div>
 
       <div class="ct-card-footer">
         <span class="ct-budget-tier">${tpl.budgetTier}</span>
         <button class="ct-apply-btn" data-template-id="${tpl.id}">
-          ${isCurrentMatch ? '✓ Applied' : 'Harmonize Scene'}
+          ${isCurrentMatch ? '✓ Applied' : 'Use theme'}
         </button>
       </div>
     `;
@@ -2320,9 +1043,9 @@ function getDefaultAISuggestions() {
   return [
     {
       id: "sugg_royal_crimson",
-      title: "👑 Royal Crimson & Gold Theme",
+      title: "Crimson and gold",
       description: "98% Aesthetic Harmony • Crimson velvet drapery with imperial gold leaf frames and ivory silk tables",
-      icon: "👑",
+      icon: "",
       patch: {
         stage: { curtainColor: 0x721121 },
         tables: { clothColor: 0xfdfbf7, wrapType: "gold_brocade" },
@@ -2331,9 +1054,9 @@ function getDefaultAISuggestions() {
     },
     {
       id: "sugg_sapphire_silver",
-      title: "💎 Sapphire & Chrome Silver Elegance",
+      title: "Sapphire and silver",
       description: "96% Aesthetic Harmony • Regal sapphire blue curtains with chrome silver chiavari chairs and crisp linen",
-      icon: "💎",
+      icon: "",
       patch: {
         stage: { curtainColor: 0x1e3a8a },
         tables: { clothColor: 0xffffff, wrapType: "pure_silk" },
@@ -2342,9 +1065,9 @@ function getDefaultAISuggestions() {
     },
     {
       id: "sugg_emerald_champagne",
-      title: "🌿 Imperial Emerald & Champagne",
+      title: "Emerald and champagne",
       description: "97% Aesthetic Harmony • Lush forest emerald velvet curtains with champagne gold tables and warm amber pinspots",
-      icon: "🌿",
+      icon: "",
       patch: {
         stage: { curtainColor: 0x143622 },
         tables: { clothColor: 0xf7f3e9, wrapType: "gold_brocade" },
@@ -2353,9 +1076,9 @@ function getDefaultAISuggestions() {
     },
     {
       id: "sugg_blush_rose",
-      title: "🌸 Blush Rose Quartz & Pearl",
+      title: "Blush and pearl",
       description: "94% Aesthetic Harmony • Romantic dusty rose velvet with pearl ivory table runners and soft glow",
-      icon: "🌸",
+      icon: "",
       patch: {
         stage: { curtainColor: 0xc97a7e },
         tables: { clothColor: 0xfffdf9, wrapType: "cotton_linen" },
@@ -2364,9 +1087,9 @@ function getDefaultAISuggestions() {
     },
     {
       id: "sugg_black_gold",
-      title: "🖤 Midnight Onyx & Gold Gala",
+      title: "Black and gold",
       description: "97% Aesthetic Harmony • Midnight black velvet tablecloths with polished gold chairs and dark marble flooring",
-      icon: "🖤",
+      icon: "",
       patch: {
         tables: { clothColor: 0x111317 },
         chairs: { cushionColor: 0xd4af37, frameColor: 0x1c1917 },
@@ -2384,17 +1107,16 @@ function renderAISuggestions(suggestions) {
   const list = (suggestions && suggestions.length > 0) ? suggestions : getDefaultAISuggestions();
 
   list.forEach(sug => {
-    const card = document.createElement('div');
+    const { stage = {}, tables = {}, chairs = {} } = sug.patch || {};
+    const dots = [stage.curtainColor, tables.clothColor, chairs.cushionColor, chairs.frameColor]
+      .filter((c, i, all) => typeof c === 'number' && all.indexOf(c) === i)
+      .map(c => `<i style="background:#${c.toString(16).padStart(6, '0')}"></i>`).join('');
+    const card = document.createElement('button');
     card.className = 'suggestion-card';
     card.id = `card-${sug.id}`;
-    card.innerHTML = `
-      <span class="suggestion-icon">${sug.icon || '✨'}</span>
-      <div class="suggestion-info">
-        <strong class="suggestion-title">${sug.title}</strong>
-        <span class="suggestion-desc">${sug.description}</span>
-      </div>
-      <span class="suggestion-action-tag">Apply</span>
-    `;
+    card.title = sug.description;
+    card.innerHTML = `<span class="suggestion-dots">${dots}</span><span></span>`;
+    card.lastElementChild.textContent = sug.title.replace(/^[^\p{L}\p{N}]+/u, '');
     card.addEventListener('click', () => {
       applyAISuggestion(sug.patch, sug.title);
       card.classList.add('applied');
@@ -2456,7 +1178,7 @@ function applyAISuggestion(patch, title) {
   const toast = document.getElementById('ai-action-toast');
   const toastMsg = document.getElementById('toast-message');
   if (toast && toastMsg) {
-    toastMsg.textContent = `⚡ AI Applied: ${title} (${appliedItems.join(', ')})`;
+    toastMsg.textContent = `Changed: ${title} (${appliedItems.join(', ')})`;
     toast.classList.remove('hidden');
     setTimeout(() => toast.classList.add('hidden'), 3500);
   }
@@ -2465,12 +1187,25 @@ function applyAISuggestion(patch, title) {
 // ============================================================================
 // 🧠 CONVERSATIONAL PROMPT NLP PARSER (MULTI-DOMAIN & SCALE-AWARE)
 // ============================================================================
-async function processConversationalPrompt(promptText) {
-  const appliedChanges = [];
+function showPromptResult(changes, notUnderstood) {
+  const input = document.getElementById('ai-prompt-input');
+  const text = changes.join(', ').replace(/#[0-9a-f]{6}/gi, hex => colorName(parseInt(hex.slice(1), 16)).toLowerCase());
+  const help = roomType().hint.replace('Try ', 'try ');
+  showUndoToast(!notUnderstood ? text : `${text ? `${text}. ` : ''}Not understood: “${asTyped(notUnderstood).slice(0, 80)}”; ${help}`);
+  document.getElementById('toast-undo').classList.toggle('hidden', !changes.length);
+  if (!notUnderstood) { input.value = ''; input.style.height = ''; }
+}
 
-  // ──────────────────────────────────────────────────────────────────────────
-  // 👥 WEDDING GUEST CAPACITY & FLOATING SEATING PLANNER (500-GUEST ENGINE)
-  // ──────────────────────────────────────────────────────────────────────────
+async function processConversationalPrompt(promptText) {
+  // Whatever the browser understands by itself costs nothing and is instant
+  const local = runCommands(promptText);
+  const appliedChanges = local.done;
+  if (!local.rest || !isHall()) {
+    showPromptResult(appliedChanges, local.rest);
+    return;
+  }
+  promptText = local.rest;
+
   const promptLower = promptText.toLowerCase();
 
   // 🎨 AI Color Template intent detection in prompt
@@ -2504,75 +1239,15 @@ async function processConversationalPrompt(promptText) {
     if (matchedTpl) {
       applyColorTemplate(matchedTpl, false);
       const tObj = AI_COLOR_TEMPLATES.find(t => t.id === matchedTpl);
-      appliedChanges.push(`🎨 Harmonized Color Palette: ${tObj ? tObj.name : matchedTpl} (${tObj ? tObj.aestheticScore : 98}% Harmony Synergy)`);
+      appliedChanges.push(`Harmonized Color Palette: ${tObj ? tObj.name : matchedTpl} (${tObj ? tObj.aestheticScore : 98}% Harmony Synergy)`);
     } else {
       openColorTemplatesModal();
-      appliedChanges.push(`🎨 AI Color Templates Panel opened with 6 curated aesthetic palettes`);
-    }
-  }
-
-  const guestMatch = promptLower.match(/(\d+)\s*(?:guests?|logon?|logo|person|people|sitting|seats?)/i);
-  let guestCapacityTriggered = false;
-  let plannedTablesCount = null;
-  let plannedChairsCount = null;
-  let plannedTotalGuests = null;
-  let plannedActualSeated = null;
-  let plannedFloatingCapacity = null;
-  let plannedBudget = null;
-
-  if (guestMatch) {
-    const totalGuests = parseInt(guestMatch[1], 10);
-    if (totalGuests >= 20) {
-      guestCapacityTriggered = true;
-      // Real-world Indian Wedding Floating Dynamic: 25% seated dining, 75% cocktail/promenade
-      const seatedRatio = totalGuests >= 400 ? 0.25 : (totalGuests >= 200 ? 0.30 : 0.40);
-      const seatedTarget = Math.min(180, Math.max(30, Math.round(totalGuests * seatedRatio)));
-      const chairsPerTable = 10;
-      const tablesCount = Math.max(4, Math.min(24, Math.ceil(seatedTarget / chairsPerTable)));
-      const actualSeated = tablesCount * chairsPerTable;
-      const floatingCapacity = totalGuests - actualSeated;
-
-      plannedTablesCount = tablesCount;
-      plannedChairsCount = chairsPerTable;
-      plannedTotalGuests = totalGuests;
-      plannedActualSeated = actualSeated;
-      plannedFloatingCapacity = floatingCapacity;
-
-      sceneState.tables.count = tablesCount;
-      sceneState.chairs.countPerTable = chairsPerTable;
-      sceneState.tables.radius = 0.9; // Standard 1.8m banquet table
-      ensureSpatialCoordinates(true);
-
-      // Lock seating hardware as non-negotiable core capacity
-      protectedCategories.tables = true;
-      protectedCategories.chairs = true;
-      document.querySelectorAll('.btn-protect-chip').forEach(chip => {
-        const c = chip.dataset.cat;
-        if (c === 'tables' || c === 'chairs') chip.classList.add('active');
-      });
-
-      appliedChanges.push(
-        `Guest Capacity: ${totalGuests} Guests planned (${actualSeated} Seated at ${tablesCount} Tables + ${floatingCapacity} Floating Buffet Reception)`
-      );
-    }
-  }
-
-  // Budget detection in prompt (e.g. 12000 dollar, $12k, 15000 budget, 8k, 8000 dollar)
-  const budgetMatch = promptLower.match(/(?:budget|fit in|target)?\s*(?:of)?\s*(?:\$|usd|rs\.?|inr)?\s*(\d+(?:,\d+)?(?:\.\d+)?)\s*(k|thousand|dollar|dollars|rs|rupees|usd)?/i);
-  if (budgetMatch && (promptLower.includes('budget') || promptLower.includes('dollar') || promptLower.includes('$') || promptLower.includes('cost') || promptLower.includes('adjust') || promptLower.includes('optimize'))) {
-    let rawNum = parseFloat(budgetMatch[1].replace(/,/g, ''));
-    const unit = (budgetMatch[2] || '').toLowerCase();
-    if (unit === 'k' || unit === 'thousand') rawNum *= 1000;
-    if (rawNum >= 1000) {
-      plannedBudget = rawNum;
-      userTargetBudget = rawNum;
-      const targetInput = document.getElementById('input-target-budget');
-      if (targetInput) targetInput.value = userTargetBudget;
+      appliedChanges.push(`AI Color Templates Panel opened with 6 curated aesthetic palettes`);
     }
   }
 
   showGeneratingHUD(true);
-  updateHUDProgress(15, guestCapacityTriggered ? "👥 Spatial Planner: Calculating floating wedding guest layout..." : "🧠 Groq LLM: Analyzing natural language & 3D spatial intent...");
+  updateHUDProgress(15, "Reading your request");
 
   const nodesContainer = document.getElementById('hud-nodes-container');
   const assembledBox = document.getElementById('hud-assembled-preview');
@@ -2585,9 +1260,9 @@ async function processConversationalPrompt(promptText) {
     const res = await fetch('/api/extract-prompt', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(25000),
       body: JSON.stringify({
-        prompt: promptText,
-        current_scene_state: sceneState
+        prompt: promptText
       })
     });
     const json = await res.json();
@@ -2595,7 +1270,7 @@ async function processConversationalPrompt(promptText) {
       extractionData = json.data;
     }
   } catch (err) {
-    console.warn("Groq node extractor error:", err);
+    console.warn("Could not read the request on the server:", err);
   }
 
   // Display Extracted Nodes in HUD
@@ -2623,30 +1298,10 @@ async function processConversationalPrompt(promptText) {
     // Apply scene delta updates from extraction (Colors & Positions)
     if (extractionData.scene_edits) {
       const se = extractionData.scene_edits;
-      if (se.archetype && se.archetype !== sceneState.archetype) {
-        sceneState.archetype = se.archetype;
-        appliedChanges.push(`Archetype: ${se.archetype === 'modern_office' ? 'Modern Office' : 'Banquet Hall'}`);
-        if (se.archetype === 'modern_office') {
-          sceneState.room.width = 9.0;
-          sceneState.room.length = 12.0;
-          sceneState.room.height = 3.8;
-          sceneState.room.floorStyle = "polished_wood";
-          camera.position.set(9.5, 7.2, 10.5);
-          controls.target.set(0, 1.2, 0);
-        } else {
-          sceneState.room.width = 30.0;
-          sceneState.room.length = 40.0;
-          sceneState.room.height = 8.0;
-          camera.position.set(0, 2.2, sceneState.room.length * 0.46);
-          controls.target.set(0, 2.0, -sceneState.room.length * 0.35);
-        }
-        controls.update();
-      }
-
       if (se.curtain_color_int) {
         sceneState.stage.curtainColor = se.curtain_color_int;
         if (sceneState.stage.curtains) sceneState.stage.curtains.color = se.curtain_color_int;
-        appliedChanges.push(`Curtains: ${se.curtain_color || se.curtain_color_int}`);
+        appliedChanges.push(`Curtains: ${colorName(sceneState.stage.curtainColor).toLowerCase()}`);
       } else if (se.curtain_color) {
         const cVal = parseInt(se.curtain_color.replace('#', '0x'));
         if (!isNaN(cVal)) {
@@ -2683,7 +1338,7 @@ async function processConversationalPrompt(promptText) {
         sceneState.room.floorStyle = "dark_marble";
         sceneState.stage.curtainColor = 0x0e1f3d;
         if (sceneState.stage.curtains) sceneState.stage.curtains.color = 0x0e1f3d;
-        sceneState.chairs.cushionColor = 0x1e3a8a;
+        setCushion(0x1e3a8a);
         sceneState.chairs.frameColor = 0xd4af37;
         appliedChanges.push(`Harmonized: Dark Marble Floor & Midnight Velvet Drapes`);
       }
@@ -2699,7 +1354,7 @@ async function processConversationalPrompt(promptText) {
         else if (colStr.includes('black') || colStr.includes('onyx')) cVal = 0x111317;
         else if (colStr.includes('white') || colStr.includes('ivory')) cVal = 0xfdfbf7;
         if (!isNaN(cVal)) {
-          sceneState.chairs.cushionColor = cVal;
+          setCushion(cVal);
           appliedChanges.push(`Chair Cushion: ${se.chair_cushion_color || se.chair_color}`);
         }
       }
@@ -2742,9 +1397,9 @@ async function processConversationalPrompt(promptText) {
       }
       
       // Stage Sofa
-      if (se.stage_sofa || se.sofa_count !== undefined || se.sofa_style || se.sofa_fabric_color || se.sofa_frame_color) {
+      if (se.stage_sofa || se.sofa_count != null || se.sofa_style || se.sofa_fabric_color || se.sofa_frame_color) {
         if (!sceneState.stage.sofa) sceneState.stage.sofa = { count: 1, style: "royal_maharaja" };
-        if (se.sofa_count !== undefined && se.sofa_count !== null) sceneState.stage.sofa.count = parseInt(se.sofa_count);
+        if (se.sofa_count != null) sceneState.stage.sofa.count = parseInt(se.sofa_count);
         if (se.sofa_style) sceneState.stage.sofa.style = se.sofa_style;
         if (se.sofa_fabric_color) {
           const sfc = parseInt(se.sofa_fabric_color.replace('#', '0x'));
@@ -2754,13 +1409,13 @@ async function processConversationalPrompt(promptText) {
           const sfr = parseInt(se.sofa_frame_color.replace('#', '0x'));
           if (!isNaN(sfr)) sceneState.stage.sofa.frameColor = sfr;
         }
-        appliedChanges.push(`Stage Sofa: ${sceneState.stage.sofa.count || 1}x ${sceneState.stage.sofa.style || 'Royal'}`);
+        appliedChanges.push('Stage sofa');
       }
       
       // Stage Curtains Enhancements
-      if (se.stage_curtains || se.curtains_length !== undefined || se.curtain_style) {
+      if (se.stage_curtains || se.curtains_length != null || se.curtain_style) {
         if (!sceneState.stage.curtains) sceneState.stage.curtains = { length: 6.5, style: "swag_valance", color: sceneState.stage.curtainColor || 0x721121 };
-        if (se.curtains_length !== undefined && se.curtains_length !== null) {
+        if (se.curtains_length != null) {
           sceneState.stage.curtains.length = parseFloat(se.curtains_length);
           appliedChanges.push(`Curtain Drop: ${se.curtains_length}m`);
         }
@@ -2770,7 +1425,7 @@ async function processConversationalPrompt(promptText) {
       }
       
       // Floral Arch & Decor
-      if (se.stage_floral || se.flower_type || se.flower_color_hex || se.floral_arch_type || se.has_floral_arches !== undefined) {
+      if (se.stage_floral || se.flower_type || se.flower_color_hex || se.floral_arch_type || se.has_floral_arches != null) {
         if (!sceneState.stage.floralDecor) sceneState.stage.floralDecor = { hasFloralArches: true, archType: "double_corinthian_arch", flowerType: "white_roses_hydrangea" };
         if (se.flower_type) {
           sceneState.stage.floralDecor.flowerType = se.flower_type;
@@ -2787,12 +1442,12 @@ async function processConversationalPrompt(promptText) {
           appliedChanges.push(`Flower Color: ${se.flower_color_hex}`);
         }
         if (se.floral_arch_type) sceneState.stage.floralDecor.archType = se.floral_arch_type;
-        if (se.has_floral_arches !== undefined) sceneState.stage.floralDecor.hasFloralArches = se.has_floral_arches;
+        if (se.has_floral_arches != null) sceneState.stage.floralDecor.hasFloralArches = se.has_floral_arches;
       }
 
       // Tables count update
       let tableStructureChanged = false;
-      if (!plannedTablesCount && se.tables_count !== undefined && se.tables_count !== null) {
+      if (se.tables_count != null) {
         const tc = parseInt(se.tables_count);
         if (!isNaN(tc) && tc > 0) {
           sceneState.tables.count = tc;
@@ -2802,21 +1457,16 @@ async function processConversationalPrompt(promptText) {
       }
 
       // Room-area aware chair allotment
-      if (!plannedTablesCount && se.chairs_per_table !== undefined && se.chairs_per_table !== null) {
+      if (se.chairs_per_table != null) {
         const cc = parseInt(se.chairs_per_table);
         if (!isNaN(cc) && cc > 0) {
           sceneState.chairs.countPerTable = cc;
           appliedChanges.push(`Chairs per table: ${cc}`);
         }
-      } else if (!plannedTablesCount && sceneState.tables.count === 6) {
-        // Area-aware optimal allotment for 6 banquet tables: 12 chairs per table (72 total, 6m clearance)
-        sceneState.chairs.countPerTable = 12;
-        sceneState.tables.radius = 1.8;
-        appliedChanges.push(`Area Allotment: 12 chairs/table (72 total, zero collision)`);
       }
 
       // Table radius update (e.g. large banquet table)
-      if (se.table_radius !== undefined && se.table_radius !== null) {
+      if (se.table_radius != null) {
         const tr = parseFloat(se.table_radius);
         if (!isNaN(tr) && tr > 0) {
           sceneState.tables.radius = tr;
@@ -2850,7 +1500,7 @@ async function processConversationalPrompt(promptText) {
       }
 
       // Explicit 3D spatial positions with Collision Guard
-      if (!plannedTablesCount && se.tables_positions && Array.isArray(se.tables_positions) && se.tables_positions.length > 0) {
+      if (se.tables_positions && Array.isArray(se.tables_positions) && se.tables_positions.length > 0) {
         const candidates = se.tables_positions.map((tp, idx) => ({
           id: tp.id || (idx + 1),
           x: parseFloat(tp.x),
@@ -2895,11 +1545,11 @@ async function processConversationalPrompt(promptText) {
       }
 
       // Stage Platform dimensions
-      if (se.stage_width !== undefined && se.stage_width !== null) {
+      if (se.stage_width != null) {
         sceneState.stage.width = parseFloat(se.stage_width);
         appliedChanges.push(`Stage Width: ${se.stage_width}m`);
       }
-      if (se.stage_depth !== undefined && se.stage_depth !== null) {
+      if (se.stage_depth != null) {
         sceneState.stage.depth = parseFloat(se.stage_depth);
         appliedChanges.push(`Stage Depth: ${se.stage_depth}m`);
       }
@@ -2923,63 +1573,15 @@ async function processConversationalPrompt(promptText) {
         appliedChanges.push(`Protected: ${se.protected_categories.join(', ')}`);
       }
 
-      // Category Budget Allocation
-      if (se.category_budgets && typeof se.category_budgets === 'object') {
-        const total = userTargetBudget || 15000;
-        if (se.category_budgets.seating) categoryBudgetSplits.seating = se.category_budgets.seating / total;
-        if (se.category_budgets.stage) categoryBudgetSplits.stage_decor = se.category_budgets.stage / total;
-        if (se.category_budgets.lighting) categoryBudgetSplits.lighting_walkway = se.category_budgets.lighting / total;
-        appliedChanges.push(`Custom Category Allocations`);
+      if (se.budget_target != null) {
+        userTargetBudget = parseFloat(se.budget_target) || userTargetBudget;
+        document.getElementById('input-target-budget').value = userTargetBudget;
+        appliedChanges.push(`Budget: ${formatTarget()}`);
       }
+      if (se.budget_action === "auto_adjust" || se.budget_action === "fit_to_budget") appliedChanges.push(fitNow());
 
-      if (se.budget_target !== undefined && se.budget_target !== null) {
-        userTargetBudget = parseFloat(se.budget_target);
-        appliedChanges.push(`Target Budget set to ${formatPrice(userTargetBudget, activeCurrency)}`);
-        if (se.budget_action === "auto_adjust" || se.budget_action === "fit_to_budget") {
-          if (typeof window.openBudgetDrawer === 'function') window.openBudgetDrawer();
-          const opt = optimizeSceneToBudget(userTargetBudget, activeCurrency, "balanced");
-          showGlobalToast("⚡ AI Auto-Adjust Applied", opt.summary);
-          appliedChanges.push(opt.summary);
-        }
-      } else if (se.budget_action === "auto_adjust") {
-        if (typeof window.openBudgetDrawer === 'function') window.openBudgetDrawer();
-        const opt = optimizeSceneToBudget(userTargetBudget, activeCurrency, "balanced");
-        showGlobalToast("⚡ AI Auto-Adjust Applied", opt.summary);
-        appliedChanges.push(opt.summary);
-      }
-    }
-  }
-
-  // 👥 Post-Groq Re-enforcement for Wedding Seating & Budget Fit
-  if (plannedTablesCount !== null) {
-    sceneState.tables.count = plannedTablesCount;
-    sceneState.chairs.countPerTable = plannedChairsCount || 10;
-    sceneState.tables.radius = 0.9;
-    ensureSpatialCoordinates(true);
-
-    // Re-lock seating hardware as non-negotiable
-    protectedCategories.tables = true;
-    protectedCategories.chairs = true;
-    document.querySelectorAll('.btn-protect-chip').forEach(chip => {
-      const c = chip.dataset.cat;
-      if (c === 'tables' || c === 'chairs') chip.classList.add('active');
-    });
-
-    if (plannedBudget !== null) {
-      userTargetBudget = plannedBudget;
-      const targetInput = document.getElementById('input-target-budget');
-      if (targetInput) targetInput.value = userTargetBudget;
-      const opt = optimizeSceneToBudget(userTargetBudget, activeCurrency, "balanced");
-      showGlobalToast(
-        "👑 Royal Seating & Budget Optimized",
-        `${plannedTotalGuests} Guests: ${plannedActualSeated} Seated (${plannedTablesCount} Tables x 10) + ${plannedFloatingCapacity} Floating Buffet. Budget fitted to ${formatPrice(userTargetBudget, activeCurrency)}!`
-      );
-      appliedChanges.push(`Fitted to ${formatPrice(userTargetBudget, activeCurrency)} with ${plannedTablesCount} Tables protected.`);
-    } else {
-      showGlobalToast(
-        "👥 Guest Layout Applied",
-        `${plannedTotalGuests} Guests: ${plannedActualSeated} Seated (${plannedTablesCount} Tables x 10) + ${plannedFloatingCapacity} Floating Promenade.`
-      );
+      // The answer came from outside, so it passes the same checks as an import
+      sceneState = cleanState(sceneState);
     }
   }
 
@@ -2995,7 +1597,7 @@ async function processConversationalPrompt(promptText) {
   // If 3D Object generation with TRELLIS is triggered
   if (extractionData && extractionData.should_trigger_trellis && extractionData.assembled_trellis_prompt) {
     const targetAsset = extractionData.target_asset || 'chair';
-    updateHUDProgress(65, `🤖 TRELLIS AI: Generating 3D Neural Mesh for ${targetAsset.toUpperCase()}...`);
+    updateHUDProgress(65, `TRELLIS AI: Generating 3D Neural Mesh for ${targetAsset.toUpperCase()}...`);
 
     try {
       const trellisResp = await fetch('/api/generate-3d', {
@@ -3003,8 +1605,7 @@ async function processConversationalPrompt(promptText) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: extractionData.assembled_trellis_prompt,
-          asset_type: targetAsset,
-          use_groq_enhancer: false
+          asset_type: targetAsset
         })
       });
       const trellisData = await trellisResp.json();
@@ -3013,10 +1614,10 @@ async function processConversationalPrompt(promptText) {
         updateHUDProgress(90, `Loading & instancing 3D ${targetAsset} into scene...`);
         const displayName = (extractionData.nodes && extractionData.nodes.style_aesthetic) ?
           `${extractionData.nodes.style_aesthetic} ${targetAsset}` : (extractionData.summary || targetAsset);
-        normalizeAndLoadGLB(trellisData.glb_url, targetAsset, displayName);
+        useGeneratedModel(trellisData.glb_url, targetAsset, displayName);
         appliedChanges.push(`3D Model: Generated & Instanced ${targetAsset}`);
       } else {
-        appliedChanges.push(trellisData.message || "Model generating in background queue");
+        appliedChanges.push(trellisData.message || "The 3D model was not made");
       }
     } catch (tErr) {
       console.error("TRELLIS generation error:", tErr);
@@ -3026,16 +1627,7 @@ async function processConversationalPrompt(promptText) {
 
   updateHUDProgress(100, "Done!");
 
-  const toast = document.getElementById('ai-action-toast');
-  const toastMsg = document.getElementById('toast-message');
-  if (appliedChanges.length > 0) {
-    toastMsg.textContent = `⚡ AI Applied: ${appliedChanges.join(' • ')}`;
-    toast.classList.remove('hidden');
-  } else {
-    toastMsg.textContent = "⚡ AI Re-rendered 3D Scene based on prompt.";
-    toast.classList.remove('hidden');
-  }
-
+  showPromptResult(appliedChanges, appliedChanges.length ? '' : promptText);
   setTimeout(() => {
     showGeneratingHUD(false);
     updateUIStats();
@@ -3047,9 +1639,8 @@ async function processConversationalPrompt(promptText) {
 // ============================================================================
 
 let itemCatalogDB = null;
-let userTargetBudget = 15000;
-let activeCurrency = "USD"; // "USD" | "INR"
-let currentBudgetStrategy = "balanced"; // "balanced" | "economy" | "luxury"
+let userTargetBudget = 4000000; // in activeCurrency
+let activeCurrency = "INR"; // "USD" | "INR"
 const USD_TO_INR = 83.0;
 
 // Default catalog fallback in case fetch is delayed or running locally without backend
@@ -3138,310 +1729,27 @@ function formatPrice(amountUSD, currency = activeCurrency) {
   return "$" + Math.round(amountUSD).toLocaleString("en-US");
 }
 
-function calculateTableUnitPrice(radius, clothColor) {
-  const r = radius !== undefined ? radius : (sceneState.tables.radius || 0.9);
-  const area = Math.PI * r * r;
-  let base = 65.0;
-  let areaRate = 35.0;
-  let materialAddon = 0.0;
-
-  const col = clothColor !== undefined ? clothColor : sceneState.tables.clothColor;
-  if (col === 0x111317) materialAddon = 22.0; // Black Velvet
-  else if (col === 0x721121) materialAddon = 18.0; // Burgundy Velvet
-  else if (col === 0x0e1f3d) materialAddon = 18.0; // Navy Blue
-  else if (col === 0x143622) materialAddon = 20.0; // Emerald
-  else if (col === 0xd4af37) materialAddon = 35.0; // Gold Brocade
-
-  const centerpieceAddon = r > 1.2 ? 30.0 : 0.0;
-  return base + (area * areaRate) + materialAddon + centerpieceAddon;
+// For the price of one piece: keeps paise when a vendor's rate has them
+function formatRate(amountUSD) {
+  const inr = activeCurrency === 'INR', n = Math.round(amountUSD * (inr ? USD_TO_INR : 1) * 100) / 100, digits = n % 1 ? 2 : 0;
+  return (inr ? '₹' : '$') + n.toLocaleString(inr ? 'en-IN' : 'en-US', { minimumFractionDigits: digits, maximumFractionDigits: 2 });
 }
 
-function calculateChairUnitPrice(style, frameColor, cushionColor) {
-  let base = 35.0;
-  const s = style || sceneState.chairs.style;
-  if (s === "velvet_armchair") base = 75.0;
-  else if (s === "crossback") base = 55.0;
-  else if (s === "modern_dining") base = 48.0;
-
-  let frameAddon = 0;
-  const fc = frameColor !== undefined ? frameColor : sceneState.chairs.frameColor;
-  if (fc === 0xd4af37) frameAddon = (s === "velvet_armchair" ? 18.0 : 12.0); // Gold Leaf
-  else if (fc === 0xe2e8f0) frameAddon = 6.0; // Chrome
-
-  const cc = cushionColor !== undefined ? cushionColor : sceneState.chairs.cushionColor;
-  let cushionAddon = (cc === 0x721121 || cc === 0x143622 || cc === 0x111317) ? 5.0 : 0;
-  return base + frameAddon + cushionAddon;
+// Table and cloth together. The colour of a cloth does not change its price.
+function calculateTableUnitPrice(radius = sceneState.tables.radius) {
+  return tablePrice(radius) + clothPrice(sceneState.tables.wrapType);
 }
 
-function calculateSceneTotalCost(currency = activeCurrency) {
-  const lineItems = [];
-  let grandTotalUSD = 0;
+// A cushion picked by hand is priced by its colour; only the photo tool fixes the rate
+function setCushion(color) { sceneState.chairs.cushionColor = color; sceneState.chairs.cushionRate = -1; }
 
-  if (sceneState.archetype === "modern_office") {
-    const desks = {
-      category: "office",
-      name: "Modular Workstation Desks (140×70×75 cm)",
-      specs: "6 Workstations • Dual Display Monitors & Cable Management",
-      unitRateUSD: 280.0,
-      count: 6,
-      subtotalUSD: 6 * 280.0
-    };
-    const chairs = {
-      category: "office",
-      name: "Executive Swivel Ergonomic Chairs",
-      specs: "10 Swivel Chairs • Chrome 5-Star Base & Lumbar Support",
-      unitRateUSD: 180.0,
-      count: 10,
-      subtotalUSD: 10 * 180.0
-    };
-    const glass = {
-      category: "office",
-      name: "Frameless Architectural Glass Partition",
-      specs: "300×2×250 cm Acoustic Tempered Glass",
-      unitRateUSD: 450.0,
-      count: 1,
-      subtotalUSD: 450.0
-    };
-    const fountain = {
-      category: "office",
-      name: "Corner Slate Water Fountain",
-      specs: "100×100×180 cm Cascading Natural Slate",
-      unitRateUSD: 850.0,
-      count: 1,
-      subtotalUSD: 850.0
-    };
-    const meeting = {
-      category: "office",
-      name: "Round Executive Meeting Zone",
-      specs: "120cm Dia Table + 4 Mid-Century Chairs",
-      unitRateUSD: 520.0,
-      count: 1,
-      subtotalUSD: 520.0
-    };
-    const ac = {
-      category: "office",
-      name: "Portable Commercial AC Unit",
-      specs: "35×35×75 cm High-Capacity Climate Tower",
-      unitRateUSD: 380.0,
-      count: 1,
-      subtotalUSD: 380.0
-    };
-
-    [desks, chairs, glass, fountain, meeting, ac].forEach(item => {
-      lineItems.push(item);
-      grandTotalUSD += item.subtotalUSD;
-    });
-
-  } else {
-    // 🏛️ Banquet Hall Items (Data-Driven Hardware & Elastic Decor Layers)
-
-    // 1. Dining Tables (Fixed Capacity Seating Hardware)
-    const tCount = sceneState.tables.count || 40;
-    const tRad = sceneState.tables.radius || 0.9;
-    let tBaseRate = 45.0;
-    let tStyleName = "Standard Banquet (0.9m)";
-    if (tRad >= 2.4) { tBaseRate = 160.0; tStyleName = `Grand Imperial (${tRad}m)`; }
-    else if (tRad >= 1.6) { tBaseRate = 95.0; tStyleName = `Executive Banquet (${tRad}m)`; }
-    else if (tRad <= 0.7) { tBaseRate = 30.0; tStyleName = `Bistro Table (${tRad}m)`; }
-    const tBaseSubtotal = tCount * tBaseRate;
-    lineItems.push({
-      category: "tables",
-      name: `Banquet Dining Tables (${tStyleName})`,
-      specs: `${tCount} Tables • Physical Seating Capacity • [LOCKED CAPACITY]`,
-      unitRateUSD: tBaseRate,
-      count: tCount,
-      subtotalUSD: tBaseSubtotal
-    });
-    grandTotalUSD += tBaseSubtotal;
-
-    // 2. Tablecloth Wraps & Color Drapery Skin
-    const wrapInfo = getTableWrapInfo(sceneState.tables.wrapType || "gold_brocade_zari");
-    const wrapSubtotal = tCount * wrapInfo.rate_usd;
-    lineItems.push({
-      category: "tables",
-      name: `Tablecloth Wrap (${wrapInfo.name})`,
-      specs: `${tCount} Fitted Wraps • Custom Fabric Color Drape & Sheen`,
-      unitRateUSD: wrapInfo.rate_usd,
-      count: tCount,
-      subtotalUSD: wrapSubtotal
-    });
-    grandTotalUSD += wrapSubtotal;
-
-    // 3. Dining Chairs (Fixed Capacity Seating Hardware)
-    const cCountPerTable = sceneState.chairs.countPerTable || 10;
-    const cTotalCount = tCount * cCountPerTable;
-    const cUnitPrice = calculateChairUnitPrice(sceneState.chairs.style, sceneState.chairs.frameColor, sceneState.chairs.cushionColor);
-    const cBaseSubtotal = cTotalCount * cUnitPrice;
-    let cStyleName = "Chiavari Imperial Gold";
-    if (sceneState.chairs.style === 'velvet_armchair') cStyleName = "Royal Velvet Armchair";
-    else if (sceneState.chairs.style === 'crossback') cStyleName = "French Crossback Wood";
-    else if (sceneState.chairs.frameColor === 0x1c1917) cStyleName = "Matte Black Onyx Chair";
-    else if (sceneState.chairs.frameColor === 0xc0c0c0) cStyleName = "Chiavari Chrome Silver";
-    else if (sceneState.chairs.cushionColor === 0x143622) cStyleName = "Chiavari Emerald Velvet";
-
-    lineItems.push({
-      category: "chairs",
-      name: `Banquet Chairs (${cStyleName})`,
-      specs: `${cTotalCount} Chairs (${cCountPerTable}/table) • Fixed Guest Seating • [LOCKED CAPACITY]`,
-      unitRateUSD: cUnitPrice,
-      count: cTotalCount,
-      subtotalUSD: cBaseSubtotal
-    });
-    grandTotalUSD += cBaseSubtotal;
-
-    // 4. Chair Sashes & Fabric Tiebacks Skin
-    const sashInfo = getChairSashInfo(sceneState.chairs.sashType || "crimson_velvet");
-    const sashSubtotal = cTotalCount * sashInfo.rate_usd;
-    lineItems.push({
-      category: "chairs",
-      name: `Chair Sash Wraps (${sashInfo.name})`,
-      specs: `${cTotalCount} Tied Wraps • Backrest Color Bow & Sash`,
-      unitRateUSD: sashInfo.rate_usd,
-      count: cTotalCount,
-      subtotalUSD: sashSubtotal
-    });
-    grandTotalUSD += sashSubtotal;
-
-    // 5. Venue Flooring Material
-    const floorInfo = getFlooringMaterialInfo(sceneState.room.floorStyle || "italian_white_marble");
-    const floorArea = 120; // 120 m² main banquet focal zone
-    const floorSubtotal = floorArea * floorInfo.rate_per_sqm_usd;
-    lineItems.push({
-      category: "flooring",
-      name: `Venue Flooring (${floorInfo.name})`,
-      specs: `${floorArea} m² Main Banquet Focal Zone • @ $${floorInfo.rate_per_sqm_usd}/m²`,
-      unitRateUSD: floorInfo.rate_per_sqm_usd,
-      count: floorArea,
-      subtotalUSD: floorSubtotal
-    });
-    grandTotalUSD += floorSubtotal;
-
-    // 6. Stage Platform Riser
-    const stgW = sceneState.stage.width || 12.0;
-    const stgD = sceneState.stage.depth || 6.0;
-    const stgArea = stgW * stgD;
-    const stgShape = sceneState.stage.shape || "curved_front";
-    const stgShapeAddon = stgShape === "tiered_oval" ? 320.0 : (stgShape === "curved_front" ? 180.0 : 0.0);
-    const stgSubtotal = 450.0 + (stgArea * 42.0) + stgShapeAddon;
-    lineItems.push({
-      category: "stage",
-      name: "Stage Platform & Mandap Riser",
-      specs: `${stgW.toFixed(1)}m W × ${stgD.toFixed(1)}m D (${stgArea.toFixed(0)} m²) • ${stgShape.replace(/_/g, ' ')}`,
-      unitRateUSD: stgSubtotal,
-      count: 1,
-      subtotalUSD: stgSubtotal
-    });
-    grandTotalUSD += stgSubtotal;
-
-    // 7. Stage Curtains & Drapes
-    const curtDrop = (sceneState.stage.curtains && sceneState.stage.curtains.length) ? sceneState.stage.curtains.length : 6.5;
-    const curtSubtotal = 300.0 + (curtDrop * 65.0);
-    lineItems.push({
-      category: "stage",
-      name: "Stage Velvet Curtains & Valance",
-      specs: `${curtDrop.toFixed(1)}m Drop Length • Gold Tiebacks & Sheer Overlay`,
-      unitRateUSD: curtSubtotal,
-      count: 1,
-      subtotalUSD: curtSubtotal
-    });
-    grandTotalUSD += curtSubtotal;
-
-    // 8. Stage Sofa / Royal Throne
-    const sofaCount = (sceneState.stage.sofa && sceneState.stage.sofa.count) ? sceneState.stage.sofa.count : 1;
-    const sofaCost = sofaCount === 3 ? 950.0 : (sofaCount === 2 ? 720.0 : 480.0);
-    lineItems.push({
-      category: "stage",
-      name: "Maharaja Royal Throne & Sofa Set",
-      specs: sofaCount === 3 ? "3-Piece Throne Set (Loveseat + 2 Flanking Chairs)" : (sofaCount === 2 ? "2-Piece Throne Set" : "Central Grand Loveseat (2.4m)"),
-      unitRateUSD: sofaCost,
-      count: 1,
-      subtotalUSD: sofaCost
-    });
-    grandTotalUSD += sofaCost;
-
-    // 9. Floral Bloom Installation
-    const floralInfo = getFloralBloomInfo(sceneState.stage.floralDecor?.flowerTier || "dutch_roses_hydrangea");
-    lineItems.push({
-      category: "decor",
-      name: `Floral Bloom Tier (${floralInfo.name})`,
-      specs: "Stage Arches, Mandap Garlands & Dining Centerpieces",
-      unitRateUSD: floralInfo.price_usd,
-      count: 1,
-      subtotalUSD: floralInfo.price_usd
-    });
-    grandTotalUSD += floralInfo.price_usd;
-
-    // 10. Architectural Venue Lighting Package
-    const lightInfo = getLightingTierInfo(sceneState.lighting?.tier || "palace_chandeliers");
-    lineItems.push({
-      category: "lighting",
-      name: `Venue Lighting (${lightInfo.name})`,
-      specs: `${sceneState.chandeliers.count || 5} Jhumer Fixtures • Stage Spotlights & Ambient Rig`,
-      unitRateUSD: lightInfo.price_usd,
-      count: 1,
-      subtotalUSD: lightInfo.price_usd
-    });
-    grandTotalUSD += lightInfo.price_usd;
-
-    // 11. Walkway Runner
-    const wwW = sceneState.walkway.width || 4.0;
-    const wwL = sceneState.walkway.length || 32.0;
-    const wwStyle = sceneState.walkway.style || "black_marble_gold_inlay";
-    const wwRate = wwStyle === "red_carpet" ? 22.0 : (wwStyle === "wood_runner" ? 36.0 : 55.0);
-    const wwSubtotal = wwW * wwL * wwRate;
-    lineItems.push({
-      category: "walkway",
-      name: "Grand Aisle Walkway Runway",
-      specs: `${wwW.toFixed(1)}m W × ${wwL.toFixed(0)}m L • ${(wwW * wwL).toFixed(0)} m² • ${wwStyle.replace(/_/g, ' ')}`,
-      unitRateUSD: wwRate,
-      count: 1,
-      subtotalUSD: wwSubtotal
-    });
-    grandTotalUSD += wwSubtotal;
-
-    // 12. Buffet Catering Station
-    if (sceneState.buffetTable && sceneState.buffetTable.hasBuffet) {
-      lineItems.push({
-        category: "buffet",
-        name: "Gourmet Buffet Display Station",
-        specs: "4.0m Station with Silver Chafing Dishes & Skirting",
-        unitRateUSD: 580.0,
-        count: 1,
-        subtotalUSD: 580.0
-      });
-      grandTotalUSD += 580.0;
-    }
-  }
-
-  lineItems.forEach(item => {
-    item.percentOfTotal = Math.round((item.subtotalUSD / grandTotalUSD) * 100);
-  });
-
-  return {
-    totalUSD: grandTotalUSD,
-    totalConverted: currency === "INR" ? grandTotalUSD * USD_TO_INR : grandTotalUSD,
-    currency: currency,
-    lineItems: lineItems
-  };
+function calculateChairUnitPrice(style, frameColor, cushionColor, cushionRate = sceneState.chairs.cushionRate) {
+  const c = sceneState.chairs;
+  return chairPrice(style || c.style, frameColor !== undefined ? frameColor : c.frameColor, cushionColor !== undefined ? cushionColor : c.cushionColor, cushionRate).usd;
 }
 
 function showGlobalToast(title, message, duration = 4500) {
-  let toast = document.getElementById('ai-global-toast');
-  if (!toast) {
-    toast = document.createElement('div');
-    toast.id = 'ai-global-toast';
-    toast.className = 'ai-global-toast hidden';
-    toast.innerHTML = `
-      <div class="toast-glow"></div>
-      <div class="toast-icon">⚡</div>
-      <div class="toast-body">
-        <div class="toast-title" id="toast-title">AI Auto-Adjust Applied</div>
-        <div class="toast-msg" id="toast-msg">Scene optimized within budget!</div>
-      </div>
-    `;
-    document.body.appendChild(toast);
-  }
-
+  const toast = document.getElementById('ai-global-toast');
   const titleEl = document.getElementById('toast-title');
   const msgEl = document.getElementById('toast-msg');
   if (titleEl) titleEl.textContent = title;
@@ -3461,7 +1769,6 @@ function showGlobalToast(title, message, duration = 4500) {
 
 const _vpRaycaster = new THREE.Raycaster();
 const _vpMouse = new THREE.Vector2();
-let _vpHoveredObject = null;
 let _vpPickerOpen = false;
 let _vpCurrentItemData = null;  // { itemId, type, targetObj, extra }
 let _vpOriginalStateSnapshot = null;  // Snapshot for 1-click Revert
@@ -3480,10 +1787,15 @@ function vpShowSelectionIndicator(targetObj) {
 
   const box = new THREE.Box3().setFromObject(targetObj);
   const center = new THREE.Vector3();
-  box.getCenter(center);
   const size = new THREE.Vector3();
-  box.getSize(size);
-  const radius = Math.max(0.6, Math.max(size.x, size.z) * 0.55);
+  let radius = targetObj.userData.selectionSize;
+  if (radius) {
+    targetObj.getWorldPosition(center);
+  } else {
+    box.getCenter(center);
+    box.getSize(size);
+    radius = Math.max(0.6, Math.max(size.x, size.z) * 0.55);
+  }
 
   _vpIndicatorMesh.position.set(center.x, 0.03, center.z);
   _vpIndicatorMesh.scale.set(radius / 0.7, radius / 0.7, 1);
@@ -3538,11 +1850,6 @@ function vpGetDbItemId(type) {
   return map[type] || type;
 }
 
-const VP_ICONS = {
-  table: '🍽️', chair: '🪑', chandelier: '✨', stage: '👑',
-  walkway: '🚶', floral_arch: '🌸', stage_sofa: '🛋️', stage_curtains: '🎭', buffet: '🍲',
-  flooring: '🏛️'
-};
 
 // ─── Color int → hex string ────────────────────────────────────────────────────
 function colorIntToHex(c) {
@@ -3583,15 +1890,15 @@ const CUSHION_COLOR_OPTIONS = [
 ];
 
 const CHANDELIER_STYLES = [
-  { label: 'Cascading Crystal Tiers', id: 'cascading', unitPrice: 450 },
-  { label: 'Sleek LED Modern Rings', id: 'modern_rings', unitPrice: 320 },
-  { label: 'Classic Crystal Globe', id: 'classic_crystal', unitPrice: 260 }
+  { label: 'Cascading Crystal Tiers', id: 'cascading' },
+  { label: 'Sleek LED Modern Rings', id: 'modern_rings' },
+  { label: 'Classic Crystal Globe', id: 'classic_crystal' }
 ];
 
 const WALKWAY_STYLES = [
-  { label: 'Inlaid Black Marble & Gold', id: 'black_marble_gold_inlay', ratePerSqm: 55 },
-  { label: 'Royal Red Velvet Carpet', id: 'red_carpet', ratePerSqm: 22 },
-  { label: 'Natural Wood Runner', id: 'wood_runner', ratePerSqm: 36 }
+  { label: 'Inlaid Black Marble & Gold', id: 'black_marble_gold_inlay' },
+  { label: 'Royal Red Velvet Carpet', id: 'red_carpet' },
+  { label: 'Natural Wood Runner', id: 'wood_runner' }
 ];
 
 // ─── Reactive Instant Live Mutation ──────────────────────────────────────────
@@ -3663,31 +1970,28 @@ function vpComputeUnitPrice(type) {
     return calculateChairUnitPrice(sceneState.chairs.style, sceneState.chairs.frameColor, sceneState.chairs.cushionColor);
   }
   if (type === 'chandelier') {
-    const s = sceneState.chandeliers.style;
-    return s === 'cascading' ? 450 : (s === 'modern_rings' ? 320 : 260);
+    return chandelierPrice(sceneState.chandeliers.style);
   }
   if (type === 'walkway') {
-    const wStyle = sceneState.walkway.style;
-    const rate = wStyle === 'red_carpet' ? 22 : (wStyle === 'wood_runner' ? 36 : 55);
-    return rate * (sceneState.walkway.width || 4) * (sceneState.walkway.length || 32);
+    return aislePrice(sceneState.walkway.style) * (sceneState.walkway.width || 4) * (sceneState.walkway.length || 32);
   }
   if (type === 'stage') {
-    return 450 + ((sceneState.stage.width || 12) * (sceneState.stage.depth || 6) * 42) + (sceneState.stage.shape === 'curved_front' ? 180 : (sceneState.stage.shape === 'tiered_oval' ? 320 : 0));
+    return stagePrice(sceneState.stage);
   }
   if (type === 'stage_sofa') {
     const c = sceneState.stage.sofa ? sceneState.stage.sofa.count : 1;
-    return c === 3 ? 950 : (c === 2 ? 720 : 480);
+    return sofaPrice(c);
   }
   if (type === 'stage_curtains') {
     const l = sceneState.stage.curtains ? sceneState.stage.curtains.length : 6.5;
-    return 300 + l * 65;
+    return curtainPrice(l);
   }
   if (type === 'floral_arch') {
     const at = sceneState.stage.floralDecor ? sceneState.stage.floralDecor.archType : 'double_corinthian_arch';
-    return at === 'floral_canopy' ? 1400 : (at === 'monumental_circle' ? 650 : 850);
+    return archPrice(at);
   }
   if (type === 'flooring') {
-    return 120 * getFlooringMaterialInfo(sceneState.room.floorStyle).rate_per_sqm_usd;
+    return (sceneState.room.priceFloor ? floorArea(sceneState) : 0) * floorPrice(sceneState.room.floorStyle);
   }
   return 0;
 }
@@ -3707,10 +2011,7 @@ function vpOpenPicker(type, extra = {}) {
   const dbItem = db[dbId] || {};
 
   // Header setup
-  const iconEl = document.getElementById('vp-icon');
-  if (iconEl) iconEl.textContent = VP_ICONS[type] || '🎨';
   document.getElementById('vp-item-name').textContent = dbItem.name || type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-  document.getElementById('vp-category').textContent = (dbItem.category || type).toUpperCase();
 
   // Hide revert button initially
   const revertBtn = document.getElementById('vp-revert-btn');
@@ -3723,361 +2024,116 @@ function vpOpenPicker(type, extra = {}) {
   // Refresh price display
   vpRefreshPriceDisplay(type);
 
-  panel.classList.remove('hidden');
+  const remove = document.getElementById('vp-remove-btn');
+  const label = { table: 'Remove this table', chair: 'Remove this table', chandelier: 'Remove one chandelier', flooring: '' }[type];
+  remove.textContent = label === undefined ? 'Remove' : label;
+  remove.classList.toggle('hidden', label === '');
+  openDrawer('variant-picker-panel');
 }
 
 // ─── 3D Visual Preview Engine for Variant Cards ──────────────────────────────
-let _vpPreviewRenderers = [];
+// One WebGL renderer draws every card and copies the picture to the card's canvas.
+let _vpPreviewRenderer = null;
+let _vpPreviewEnv = null;
+// Build one model with its own light and camera, ready for the shared renderer.
+function vpCreatePreview(type, previewConfig) {
+  if (!_vpPreviewRenderer) {
+    _vpPreviewRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    _vpPreviewRenderer.setSize(480, 240, false);
+    _vpPreviewRenderer.outputEncoding = THREE.sRGBEncoding;
+    _vpPreviewRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+    _vpPreviewRenderer.toneMappingExposure = 0.9;
+    _vpPreviewEnv = buildEnvironment(_vpPreviewRenderer);
+  }
+  const prevScene = new THREE.Scene();
+  prevScene.environment = _vpPreviewEnv;
+  const key = new THREE.DirectionalLight(0xfff0dd, 1.5);
+  key.position.set(2, 4, 3);
+  prevScene.add(new THREE.AmbientLight(0xffffff, 0.3), key);
 
-function vpDispose3DPreviews() {
-  _vpPreviewRenderers.forEach(item => {
-    if (item.animId) cancelAnimationFrame(item.animId);
-    if (item.scene) {
-      item.scene.traverse(child => {
-        if (child.geometry) child.geometry.dispose();
-        if (child.material) {
-          if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-          else child.material.dispose();
-        }
-      });
-    }
-    if (item.renderer) {
-      item.renderer.dispose();
-      item.renderer.forceContextLoss?.();
-    }
+  const mesh = vpCreate3DPreviewMesh(type, previewConfig);
+  finalizeMaterials(mesh, 0.7);
+  prevScene.add(mesh);
+
+  // Spin around the model's own centre
+  const box = new THREE.Box3().setFromObject(mesh);
+  mesh.children.forEach(c => c.position.sub(box.getCenter(new THREE.Vector3())));
+  const r = Math.max(0.1, box.getBoundingSphere(new THREE.Sphere()).radius);
+  const prevCamera = new THREE.PerspectiveCamera(35, 2, r * 0.1, r * 10);
+  prevCamera.position.set(0, r * 0.9, r * 2.7);
+  prevCamera.lookAt(0, 0, 0);
+  return { scene: prevScene, camera: prevCamera, mesh };
+}
+
+// Pictures of the real models on the chair and chandelier choices.
+function fillStyleThumbs() {
+  const { frameColor, cushionColor } = sceneState.chairs;
+  document.querySelectorAll('#customizer-drawer .style-card').forEach(card => {
+    const isChair = 'chairStyle' in card.dataset;
+    const cfg = isChair ? { style: card.dataset.chairStyle, frameColor, cushionColor } : { style: card.dataset.chStyle };
+    showCardPicture(card.querySelector('.card-thumb'), isChair ? 'chair' : 'chandelier', cfg);
   });
-  _vpPreviewRenderers = [];
+}
+
+// Pictures for the option cards. Each is drawn once, one per frame, and kept, so
+// choosing an option never rebuilds the other cards' models.
+const _cardPictures = new Map();
+const _pictureQueue = [];
+function showCardPicture(node, type, config) {
+  const key = JSON.stringify([type, config, type === 'table' ? stageFlowerColors() : 0]);
+  if (_cardPictures.has(key)) { node.style.backgroundImage = `url(${_cardPictures.get(key)})`; return; }
+  _pictureQueue.push({ node, type, config, key });
+  if (_pictureQueue.length === 1) requestAnimationFrame(drawNextPicture);
+}
+
+function drawNextPicture() {
+  const { node, type, config, key } = _pictureQueue[0];
+  if (node.isConnected) {
+    if (!_cardPictures.has(key)) {
+      const preview = vpCreatePreview(type, config);
+      // Pictures are kept, so wait for the photo textures this model needs
+      if (Surfaces.busy()) { disposeTree(preview.scene); Surfaces.whenReady(() => requestAnimationFrame(drawNextPicture)); return; }
+      preview.mesh.rotation.y = 0.5;
+      _vpPreviewRenderer.render(preview.scene, preview.camera);
+      _cardPictures.set(key, _vpPreviewRenderer.domElement.toDataURL());
+      disposeTree(preview.scene);
+    }
+    node.style.backgroundImage = `url(${_cardPictures.get(key)})`;
+  }
+  _pictureQueue.shift();
+  if (_pictureQueue.length) requestAnimationFrame(drawNextPicture);
 }
 
 // ─── 3D Mini Model Mesh Factory ──────────────────────────────────────────────
+// Picker thumbnails show the same models as the hall.
 function vpCreate3DPreviewMesh(type, cfg = {}) {
-  const group = new THREE.Group();
-
-  if (type === 'chair') {
-    const frameCol = cfg.frameColor || 0xd4af37;
-    const cushCol = cfg.cushionColor || 0x721121;
-    const isGoldOrSilver = (frameCol === 0xd4af37 || frameCol === 0xc0c0c0);
-    const frameMat = new THREE.MeshStandardMaterial({
-      color: frameCol,
-      metalness: isGoldOrSilver ? 0.85 : 0.25,
-      roughness: isGoldOrSilver ? 0.25 : 0.45
-    });
-    const cushMat = new THREE.MeshStandardMaterial({
-      color: cushCol,
-      roughness: 0.7,
-      metalness: 0.05
-    });
-
-    // 4 Legs
-    const legGeom = new THREE.CylinderGeometry(0.025, 0.02, 0.48, 12);
-    const legPositions = [
-      [-0.18, 0.24, -0.18],
-      [0.18, 0.24, -0.18],
-      [-0.18, 0.24, 0.18],
-      [0.18, 0.24, 0.18]
-    ];
-    legPositions.forEach(pos => {
-      const leg = new THREE.Mesh(legGeom, frameMat);
-      leg.position.set(...pos);
-      group.add(leg);
-    });
-
-    // Seat cushion
-    const seatGeom = new THREE.BoxGeometry(0.44, 0.08, 0.44);
-    const seat = new THREE.Mesh(seatGeom, cushMat);
-    seat.position.set(0, 0.48, 0);
-    group.add(seat);
-
-    // Backrest style
-    const style = cfg.style || 'chiavari';
-    if (style === 'velvet_armchair') {
-      // Royal Wingback Shell
-      const backGeom = new THREE.BoxGeometry(0.44, 0.55, 0.08);
-      const back = new THREE.Mesh(backGeom, cushMat);
-      back.position.set(0, 0.75, -0.18);
-      group.add(back);
-
-      // Gold Trim Frame around back
-      const trimGeom = new THREE.BoxGeometry(0.46, 0.05, 0.09);
-      const topTrim = new THREE.Mesh(trimGeom, frameMat);
-      topTrim.position.set(0, 1.03, -0.18);
-      group.add(topTrim);
-
-      // Curved armrests
-      const armGeom = new THREE.BoxGeometry(0.06, 0.16, 0.38);
-      const armL = new THREE.Mesh(armGeom, cushMat);
-      armL.position.set(-0.21, 0.58, 0);
-      const armR = new THREE.Mesh(armGeom, cushMat);
-      armR.position.set(0.21, 0.58, 0);
-      group.add(armL, armR);
-    } else if (style === 'crossback') {
-      // Vintage Crossback Wood
-      const postGeom = new THREE.CylinderGeometry(0.025, 0.025, 0.6, 10);
-      const postL = new THREE.Mesh(postGeom, frameMat);
-      postL.position.set(-0.18, 0.76, -0.18);
-      const postR = new THREE.Mesh(postGeom, frameMat);
-      postR.position.set(0.18, 0.76, -0.18);
-      const topArch = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 12), frameMat);
-      topArch.rotation.z = Math.PI / 2;
-      topArch.position.set(0, 1.05, -0.18);
-      group.add(postL, postR, topArch);
-
-      // X braces
-      const braceGeom = new THREE.CylinderGeometry(0.015, 0.015, 0.55, 8);
-      const brace1 = new THREE.Mesh(braceGeom, frameMat);
-      brace1.rotation.z = 0.55;
-      brace1.position.set(0, 0.76, -0.18);
-      const brace2 = new THREE.Mesh(braceGeom, frameMat);
-      brace2.rotation.z = -0.55;
-      brace2.position.set(0, 0.76, -0.18);
-      group.add(brace1, brace2);
-    } else {
-      // Chiavari Spindles (Default)
-      const postGeom = new THREE.CylinderGeometry(0.02, 0.02, 0.6, 12);
-      const postL = new THREE.Mesh(postGeom, frameMat);
-      postL.position.set(-0.18, 0.76, -0.18);
-      const postR = new THREE.Mesh(postGeom, frameMat);
-      postR.position.set(0.18, 0.76, -0.18);
-      const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.4, 12), frameMat);
-      topBar.rotation.z = Math.PI / 2;
-      topBar.position.set(0, 1.04, -0.18);
-      group.add(postL, postR, topBar);
-
-      // 4 horizontal spindle rungs
-      for (let i = 0; i < 4; i++) {
-        const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.36, 10), frameMat);
-        rung.rotation.z = Math.PI / 2;
-        rung.position.set(0, 0.56 + i * 0.11, -0.18);
-        group.add(rung);
-      }
+  const wrap = model => {
+    const group = new THREE.Group();
+    group.add(model);
+    return group;
+  };
+  switch (type) {
+    case 'item': return wrap(Furniture.ITEMS[cfg.item].build(defaultColor(cfg.item)));
+    case 'chair': return wrap(Models.chair(cfg));
+    case 'table': return wrap(Models.table({ ...cfg, flowers: stageFlowerColors(), seats: 8 }));
+    case 'chandelier': return wrap(Models.chandelier(cfg));
+    case 'stage_sofa': return wrap(Models.sofa(cfg));
+    case 'stage': return wrap(Models.stage(cfg));
+    case 'floral_arch': return wrap(Models.floralArch({ archType: cfg.archType, primary: cfg.flowerColor, secondary: 0xffffff }));
+    case 'stage_curtains': return wrap(Models.curtains({ color: cfg.color, drop: cfg.length }));
+    case 'walkway': return wrap(Models.aisle({ width: cfg.width || 4, length: 6, style: cfg.style }));
+    case 'flooring': {
+      return wrap(new THREE.Mesh(new THREE.BoxGeometry(4, 0.12, 4), floorMaterial(cfg.style, 4, 4, false)));
     }
-
-  } else if (type === 'table') {
-    const clothCol = cfg.clothColor || 0xfdfbf7;
-    const rad = (cfg.radius || 0.9) * 0.55;
-    const isGold = clothCol === 0xd4af37;
-    const isMarble = clothCol === 0x09090b;
-
-    const clothMat = new THREE.MeshStandardMaterial({
-      color: clothCol,
-      roughness: isMarble ? 0.2 : (isGold ? 0.35 : 0.75),
-      metalness: isMarble ? 0.4 : (isGold ? 0.6 : 0.05)
-    });
-
-    if (cfg.shape === 'rectangular') {
-      const top = new THREE.Mesh(new THREE.BoxGeometry(rad * 2.8, 0.06, rad * 1.4), clothMat);
-      top.position.set(0, 0.5, 0);
-      const skirt = new THREE.Mesh(new THREE.BoxGeometry(rad * 2.84, 0.48, rad * 1.44), clothMat);
-      skirt.position.set(0, 0.24, 0);
-      group.add(top, skirt);
-    } else {
-      // Round Table
-      const top = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, 0.06, 36), clothMat);
-      top.position.set(0, 0.5, 0);
-      const skirt = new THREE.Mesh(new THREE.CylinderGeometry(rad * 1.01, rad * 1.15, 0.48, 36, 1, true), clothMat);
-      skirt.position.set(0, 0.24, 0);
-      group.add(top, skirt);
-    }
-
-    // Mini Gold Centerpiece Floral Vase
-    const vaseMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.2 });
-    const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.03, 0.14, 16), vaseMat);
-    vase.position.set(0, 0.6, 0);
-    const flower = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), new THREE.MeshStandardMaterial({ color: 0x721121, roughness: 0.8 }));
-    flower.position.set(0, 0.7, 0);
-    group.add(vase, flower);
-
-  } else if (type === 'chandelier') {
-    const style = cfg.style || 'cascading';
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.2 });
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.4, 12), goldMat);
-    stem.position.set(0, 0.6, 0);
-    group.add(stem);
-
-    if (style === 'modern_rings') {
-      // 3 Concentric Glowing Rings
-      const ringRadii = [0.45, 0.3, 0.16];
-      const ringEmissive = new THREE.MeshStandardMaterial({
-        color: 0xfff0cc,
-        emissive: 0xd4af37,
-        emissiveIntensity: 0.7,
-        roughness: 0.2,
-        metalness: 0.6
-      });
-      ringRadii.forEach((r, idx) => {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.025, 12, 36), ringEmissive);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.set(0, 0.38 - idx * 0.12, 0);
-        group.add(ring);
-      });
-    } else if (style === 'classic_crystal') {
-      // Crystal Faceted Globe
-      const globeMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: 0.8, roughness: 0.1, ior: 1.5 });
-      const globe = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 2), globeMat);
-      globe.position.set(0, 0.28, 0);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.04, 0.08, 16), goldMat);
-      cap.position.set(0, 0.44, 0);
-      group.add(globe, cap);
-    } else {
-      // Cascading 4-Tier Crystals
-      const crystalMat = new THREE.MeshPhysicalMaterial({
-        color: 0xffffff,
-        transmission: 0.82,
-        roughness: 0.08,
-        ior: 1.52
-      });
-      [0.4, 0.3, 0.2, 0.1].forEach((r, idx) => {
-        const crown = new THREE.Mesh(new THREE.TorusGeometry(r, 0.018, 8, 32), goldMat);
-        crown.rotation.x = Math.PI / 2;
-        crown.position.set(0, 0.45 - idx * 0.13, 0);
-        group.add(crown);
-
-        const count = 10 + idx * 4;
-        for (let j = 0; j < count; j++) {
-          const angle = (j / count) * Math.PI * 2;
-          const drop = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.1, 6), crystalMat);
-          drop.rotation.x = Math.PI;
-          drop.position.set(Math.cos(angle) * r, 0.38 - idx * 0.13, Math.sin(angle) * r);
-          group.add(drop);
-        }
-      });
-    }
-
-  } else if (type === 'stage_sofa') {
-    const isDouble = (cfg.count === 2);
-    const fabCol = cfg.fabricColor || 0x721121;
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.25 });
-    const velvetMat = new THREE.MeshStandardMaterial({ color: fabCol, roughness: 0.8, metalness: 0.05 });
-
-    const w = isDouble ? 0.95 : 0.65;
-    // Base platform
-    const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, 0.4), goldMat);
-    base.position.set(0, 0.14, 0);
-    // Cushion
-    const cush = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.1, 0.38), velvetMat);
-    cush.position.set(0, 0.24, 0);
-    // Backrest
-    const back = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.42, 0.08), velvetMat);
-    back.position.set(0, 0.48, -0.16);
-    // Carved Gold Crown Peak
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.1, 0.16, 8), goldMat);
-    crown.position.set(0, 0.74, -0.16);
-    // Arms
-    const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.38, 12), goldMat);
-    armL.rotation.x = Math.PI / 2;
-    armL.position.set(-w * 0.48, 0.3, 0);
-    const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.38, 12), goldMat);
-    armR.rotation.x = Math.PI / 2;
-    armR.position.set(w * 0.48, 0.3, 0);
-
-    group.add(base, cush, back, crown, armL, armR);
-
-  } else if (type === 'stage') {
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.3 });
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.4 });
-    const carpetMat = new THREE.MeshStandardMaterial({ color: 0x721121, roughness: 0.8 });
-
-    const stagePlat = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.12, 0.75), woodMat);
-    stagePlat.position.set(0, 0.2, 0);
-    const border = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.04, 0.77), goldMat);
-    border.position.set(0, 0.26, 0);
-    const carpet = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.02, 0.65), carpetMat);
-    carpet.position.set(0, 0.27, 0);
-
-    // Front step
-    const step = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.07, 0.2), carpetMat);
-    step.position.set(0, 0.08, 0.46);
-
-    group.add(stagePlat, border, carpet, step);
-
-  } else if (type === 'floral_arch') {
-    const archMat = new THREE.MeshStandardMaterial({ color: 0xfdfbf7, roughness: 0.3, metalness: 0.2 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.25 });
-    const roseMat = new THREE.MeshStandardMaterial({ color: cfg.flowerColor || 0x721121, roughness: 0.7 });
-    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x143622, roughness: 0.8 });
-
-    // 2 Columns
-    const colL = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.8, 16), archMat);
-    colL.position.set(-0.38, 0.4, 0);
-    const colR = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.8, 16), archMat);
-    colR.position.set(0.38, 0.4, 0);
-
-    // Arch Ring / Header
-    const archTorus = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.05, 12, 24, Math.PI), foliageMat);
-    archTorus.position.set(0, 0.8, 0);
-
-    group.add(colL, colR, archTorus);
-
-    // Clustered Rose Blooms
-    for (let i = 0; i <= 8; i++) {
-      const angle = (i / 8) * Math.PI;
-      const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), roseMat);
-      bloom.position.set(Math.cos(angle) * 0.38, 0.8 + Math.sin(angle) * 0.38, 0.02);
-      group.add(bloom);
-    }
-
-  } else if (type === 'stage_curtains') {
-    const drapeMat = new THREE.MeshStandardMaterial({
-      color: cfg.color || 0x721121,
-      roughness: 0.82,
-      metalness: 0.05
-    });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.2 });
-
-    // Pelmet / Valance
-    const valance = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.15, 0.06), drapeMat);
-    valance.position.set(0, 0.75, 0);
-    const fringe = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.02, 0.07), goldMat);
-    fringe.position.set(0, 0.67, 0);
-
-    // 2 Gathered Drapes
-    const drapeL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.7, 16), drapeMat);
-    drapeL.position.set(-0.36, 0.35, 0);
-    const drapeR = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.7, 16), drapeMat);
-    drapeR.position.set(0.36, 0.35, 0);
-
-    group.add(valance, fringe, drapeL, drapeR);
-
-  } else if (type === 'walkway') {
-    const isMarble = (cfg.style === 'black_marble_gold_inlay');
-    const isWood = (cfg.style === 'wood_runner');
-    const runMat = new THREE.MeshStandardMaterial({
-      color: isMarble ? 0x09090b : (isWood ? 0x4b2e20 : 0x721121),
-      roughness: isMarble ? 0.15 : (isWood ? 0.5 : 0.85),
-      metalness: isMarble ? 0.6 : 0.05
-    });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.2 });
-
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.04, 1.2), runMat);
-    slab.position.set(0, 0.08, 0);
-    const trimL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 1.2), goldMat);
-    trimL.position.set(-0.25, 0.08, 0);
-    const trimR = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 1.2), goldMat);
-    trimR.position.set(0.25, 0.08, 0);
-
-    group.add(slab, trimL, trimR);
-  } else if (type === 'flooring') {
-    const fMatInfo = getFlooringMaterialInfo(cfg.style || 'italian_white_marble');
-    const fMat = new THREE.MeshStandardMaterial({
-      color: fMatInfo.color_hex,
-      roughness: fMatInfo.roughness,
-      metalness: fMatInfo.metalness
-    });
-    const tile = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 1.2), fMat);
-    tile.position.set(0, 0.04, 0);
-    const borderMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.2 });
-    const border = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.06, 1.24), borderMat);
-    border.position.set(0, 0.03, 0);
-    group.add(tile, border);
+    default: return new THREE.Group();
   }
-
-  return group;
 }
 
 // ─── Mount Individual 3D Alternative Card ──────────────────────────────────────
 function vpMount3DCard({ container, title, sub, colorHex, unitPrice, totalPrice, deltaUSD, isActive, type, previewConfig, onSelect }) {
-  const card = document.createElement('div');
+  const card = document.createElement('button');
   card.className = `vp-3d-card${isActive ? ' active' : ''}`;
+  card.setAttribute('aria-pressed', String(isActive));
 
   // Delta Badge
   let deltaHtml = '';
@@ -4099,10 +2155,7 @@ function vpMount3DCard({ container, title, sub, colorHex, unitPrice, totalPrice,
   }
 
   card.innerHTML = `
-    <div class="vp-3d-active-badge">✓</div>
-    <div class="vp-3d-canvas-wrap">
-      <canvas width="240" height="120"></canvas>
-    </div>
+    <div class="card-thumb"></div>
     <div class="vp-3d-card-body">
       <div class="vp-3d-title-row">
         <span class="vp-3d-card-name" title="${title}">${title}</span>
@@ -4113,7 +2166,7 @@ function vpMount3DCard({ container, title, sub, colorHex, unitPrice, totalPrice,
         <span>${sub}</span>
       </div>
       <div class="vp-3d-price-row">
-        <span class="vp-3d-unit-price">${formatPrice(unitPrice, activeCurrency)}</span>
+        <span class="vp-3d-unit-price">${unitPrice === totalPrice ? formatPrice(unitPrice) : formatRate(unitPrice)}</span>
         <span class="vp-3d-total-price">Total: ${formatPrice(totalPrice, activeCurrency)}</span>
       </div>
     </div>
@@ -4125,61 +2178,12 @@ function vpMount3DCard({ container, title, sub, colorHex, unitPrice, totalPrice,
 
   container.appendChild(card);
 
-  // Setup Three.js Mini Preview Scene
-  const canvas = card.querySelector('canvas');
-  if (canvas) {
-    try {
-      const prevScene = new THREE.Scene();
-      const prevCamera = new THREE.PerspectiveCamera(35, 240 / 120, 0.1, 100);
-
-      const amb = new THREE.AmbientLight(0xffffff, 1.3);
-      const key = new THREE.DirectionalLight(0xffeedd, 1.8);
-      key.position.set(2, 4, 3);
-      const rim = new THREE.DirectionalLight(0xd4af37, 1.2);
-      rim.position.set(-2, -1, -2);
-      prevScene.add(amb, key, rim);
-
-      const mesh = vpCreate3DPreviewMesh(type, previewConfig);
-      prevScene.add(mesh);
-
-      // Center mesh around origin
-      const box = new THREE.Box3().setFromObject(mesh);
-      const center = new THREE.Vector3();
-      box.getCenter(center);
-      mesh.position.sub(center);
-
-      const sphere = new THREE.Sphere();
-      box.getBoundingSphere(sphere);
-      const r = Math.max(0.4, sphere.radius);
-      prevCamera.position.set(0, r * 0.45, r * 2.35);
-      prevCamera.lookAt(0, 0, 0);
-
-      const prevRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
-      prevRenderer.setSize(canvas.clientWidth || 240, canvas.clientHeight || 120, false);
-      prevRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-
-      let animId = null;
-      const animatePreview = () => {
-        mesh.rotation.y += 0.012;
-        prevRenderer.render(prevScene, prevCamera);
-        animId = requestAnimationFrame(animatePreview);
-      };
-      animId = requestAnimationFrame(animatePreview);
-
-      _vpPreviewRenderers.push({ renderer: prevRenderer, scene: prevScene, animId });
-    } catch (err) {
-      console.warn('Mini 3D preview init warning:', err);
-    }
-  }
-
+  showCardPicture(card.querySelector('.card-thumb'), type, previewConfig);
   return card;
 }
 
 // ─── Build 3D Visual Alternative Cards per item type ──────────────────────────
 function vpBuildOptions(type, dbItem, container) {
-  // Dispose existing preview renderers & contexts
-  vpDispose3DPreviews();
-
   const grid = document.createElement('div');
   grid.className = 'vp-3d-cards-grid';
   grid.id = 'vp-3d-cards-grid';
@@ -4188,7 +2192,7 @@ function vpBuildOptions(type, dbItem, container) {
   const currentUnitPrice = vpComputeUnitPrice(type);
   const chairCount = (sceneState.tables.count || 13) * (sceneState.chairs.countPerTable || 10);
   const tableCount = sceneState.tables.count || 13;
-  const currentTotal = type === 'chair' ? (currentUnitPrice * chairCount) : (type === 'table' ? (currentUnitPrice * tableCount) : currentUnitPrice);
+  const currentTotal = type === 'chair' ? (currentUnitPrice * chairCount) : (type === 'table' ? (currentUnitPrice * tableCount) : currentUnitPrice * (type === 'chandelier' ? sceneState.chandeliers.count || 5 : 1));
 
   if (type === 'chair') {
     const chairAlternatives = [
@@ -4259,7 +2263,7 @@ function vpBuildOptions(type, dbItem, container) {
     ];
 
     chairAlternatives.forEach(alt => {
-      const uPrice = calculateChairUnitPrice(alt.style, alt.frameColor, alt.cushionColor);
+      const uPrice = calculateChairUnitPrice(alt.style, alt.frameColor, alt.cushionColor, -1);
       const tPrice = uPrice * chairCount;
       const isActive = (sceneState.chairs.style === alt.style &&
                         sceneState.chairs.frameColor === alt.frameColor &&
@@ -4280,7 +2284,7 @@ function vpBuildOptions(type, dbItem, container) {
         onSelect: () => {
           sceneState.chairs.style = alt.style;
           sceneState.chairs.frameColor = alt.frameColor;
-          sceneState.chairs.cushionColor = alt.cushionColor;
+          setCushion(alt.cushionColor);
         }
       });
     });
@@ -4386,41 +2390,36 @@ function vpBuildOptions(type, dbItem, container) {
         title: 'Imperial Cascading Crystals (5x)',
         sub: '4-Tier Crystal Pendants • Gold Crown',
         style: 'cascading',
-        count: 5,
-        unitPrice: 450
+        count: 5
       },
       {
         title: 'Imperial Cascading Crystals (7x)',
         sub: 'Cathedral Grand Hall Coverage',
         style: 'cascading',
-        count: 7,
-        unitPrice: 450
+        count: 7
       },
       {
         title: 'Sleek LED Modern Rings (5x)',
         sub: 'Concentric Golden Glowing Rings',
         style: 'modern_rings',
-        count: 5,
-        unitPrice: 320
+        count: 5
       },
       {
         title: 'Sleek LED Modern Rings (3x)',
         sub: 'Streamlined Modern Ambient Fixtures',
         style: 'modern_rings',
-        count: 3,
-        unitPrice: 320
+        count: 3
       },
       {
         title: 'Classic Crystal Globe (5x)',
         sub: 'Faceted Royal Crystal Spheres',
         style: 'classic_crystal',
-        count: 5,
-        unitPrice: 260
+        count: 5
       }
     ];
 
     chAlternatives.forEach(alt => {
-      const uPrice = alt.unitPrice;
+      const uPrice = chandelierPrice(alt.style);
       const tPrice = uPrice * alt.count;
       const isActive = (sceneState.chandeliers.style === alt.style && (sceneState.chandeliers.count || 5) === alt.count);
       const delta = tPrice - currentTotal;
@@ -4450,34 +2449,30 @@ function vpBuildOptions(type, dbItem, container) {
         title: 'Royal Maharaja Central Throne',
         sub: 'Single Loveseat • Carved Gold & Crimson',
         count: 1,
-        fabricColor: 0x721121,
-        price: 480
+        fabricColor: 0x721121
       },
       {
         title: 'Double Imperial Thrones',
         sub: 'King & Queen Thrones • Crimson Velvet',
         count: 2,
-        fabricColor: 0x721121,
-        price: 720
+        fabricColor: 0x721121
       },
       {
         title: 'Triple Royal Ensemble',
         sub: 'Central Loveseat + 2 Royal Side Thrones',
         count: 3,
-        fabricColor: 0x721121,
-        price: 950
+        fabricColor: 0x721121
       },
       {
         title: 'Ivory Silk Maharaja Throne',
         sub: 'Carved Gold Trim • Pure Ivory Silk',
         count: 1,
-        fabricColor: 0xfdfbf7,
-        price: 480
+        fabricColor: 0xfdfbf7
       }
     ];
 
     sofaAlternatives.forEach(alt => {
-      const tPrice = alt.price;
+      const tPrice = sofaPrice(alt.count);
       const isActive = ((sceneState.stage.sofa?.count || 1) === alt.count &&
                         (sceneState.stage.sofa?.fabricColor || 0x721121) === alt.fabricColor);
       const delta = tPrice - currentTotal;
@@ -4506,27 +2501,27 @@ function vpBuildOptions(type, dbItem, container) {
       {
         title: 'Grand Curved Platform (12m × 6m)',
         sub: 'Curved Front Apron • Gold Edge Trim',
-        w: 12, d: 6, shape: 'curved_front', price: 3654
+        w: 12, d: 6, shape: 'curved_front'
       },
       {
         title: 'Standard Mandap (10m × 5m)',
         sub: 'Curved Apron • Classical Scale',
-        w: 10, d: 5, shape: 'curved_front', price: 2730
+        w: 10, d: 5, shape: 'curved_front'
       },
       {
         title: 'Intimate Stage (8m × 4m)',
         sub: 'Rectangular Riser • Streamlined',
-        w: 8, d: 4, shape: 'rectangular', price: 1974
+        w: 8, d: 4, shape: 'rectangular'
       },
       {
         title: 'Tiered Royal Oval (14m × 7m)',
         sub: '3-Tier Royal Steps • Imperial Mandap',
-        w: 14, d: 7, shape: 'tiered_oval', price: 4746
+        w: 14, d: 7, shape: 'tiered_oval'
       }
     ];
 
     stageAlternatives.forEach(alt => {
-      const tPrice = alt.price;
+      const tPrice = stagePrice({ width: alt.w, depth: alt.d, shape: alt.shape });
       const isActive = (Math.abs((sceneState.stage.width || 12) - alt.w) < 0.5 &&
                         (sceneState.stage.shape || 'curved_front') === alt.shape);
       const delta = tPrice - currentTotal;
@@ -4557,37 +2552,33 @@ function vpBuildOptions(type, dbItem, container) {
         sub: 'Fluted Columns • White Roses & Hydrangea',
         archType: 'double_corinthian_arch',
         flowerType: 'white_roses_hydrangea',
-        flowerColor: 0xffffff,
-        price: 850
+        flowerColor: 0xffffff
       },
       {
         title: 'Double Corinthian • Royal Red Roses',
         sub: 'Crimson Velvet Roses & Fresh Foliage',
         archType: 'double_corinthian_arch',
         flowerType: 'red_roses_orchid',
-        flowerColor: 0x721121,
-        price: 970
+        flowerColor: 0x721121
       },
       {
         title: 'Monumental 3.2m Floral Ring',
         sub: 'Continuous Circular Ring of Blooms',
         archType: 'monumental_circle',
         flowerType: 'white_roses_hydrangea',
-        flowerColor: 0xf59e0b,
-        price: 650
+        flowerColor: 0xf59e0b
       },
       {
         title: 'Imperial 4-Pillar Mandap Canopy',
         sub: 'Full 4-Pillar Overhead Floral Canopy',
         archType: 'floral_canopy',
         flowerType: 'marigold_jasmine',
-        flowerColor: 0xf59e0b,
-        price: 1400
+        flowerColor: 0xf59e0b
       }
     ];
 
     floralAlternatives.forEach(alt => {
-      const tPrice = alt.price;
+      const tPrice = archPrice(alt.archType);
       const isActive = (sceneState.stage.floralDecor?.archType === alt.archType &&
                         sceneState.stage.floralDecor?.flowerType === alt.flowerType);
       const delta = tPrice - currentTotal;
@@ -4618,41 +2609,36 @@ function vpBuildOptions(type, dbItem, container) {
         title: '6.5m Grand Drop • Velvet Crimson',
         sub: 'Pleated Velvet • Gold Tiebacks',
         color: 0x721121,
-        len: 6.5,
-        price: 722
+        len: 6.5
       },
       {
         title: '6.5m Grand Drop • Midnight Navy',
         sub: 'Starlit Evening Drama • Deep Navy',
         color: 0x0e1f3d,
-        len: 6.5,
-        price: 722
+        len: 6.5
       },
       {
         title: '6.5m Grand Drop • Imperial Gold',
         sub: 'Regal Gold Velvet • Swag Valance',
         color: 0xd4af37,
-        len: 6.5,
-        price: 722
+        len: 6.5
       },
       {
         title: '4.5m Intimate Drop • Velvet Crimson',
         sub: 'Streamlined Height for Medium Halls',
         color: 0x721121,
-        len: 4.5,
-        price: 592
+        len: 4.5
       },
       {
         title: '8.0m Cathedral Height • Velvet Crimson',
         sub: 'Monumental Palace Ceiling Drop',
         color: 0x721121,
-        len: 8.0,
-        price: 820
+        len: 8.0
       }
     ];
 
     curtainAlternatives.forEach(alt => {
-      const tPrice = alt.price;
+      const tPrice = curtainPrice(alt.len);
       const curColor = sceneState.stage.curtains ? sceneState.stage.curtains.color : sceneState.stage.curtainColor;
       const curLen = sceneState.stage.curtains ? (sceneState.stage.curtains.length || 6.5) : 6.5;
       const isActive = (curColor === alt.color && Math.abs(curLen - alt.len) < 0.2);
@@ -4684,35 +2670,31 @@ function vpBuildOptions(type, dbItem, container) {
         title: 'Royal Red Velvet Carpet (4m × 32m)',
         sub: 'Plush Velvet Runner • Gold Piping',
         style: 'red_carpet',
-        width: 4,
-        rate: 22
+        width: 4
       },
       {
         title: 'Inlaid Black Marble & Gold (4m × 32m)',
         sub: 'Polished Black Marble • Brass Inlay',
         style: 'black_marble_gold_inlay',
-        width: 4,
-        rate: 55
+        width: 4
       },
       {
         title: 'Natural Walnut Wood Runner (4m × 32m)',
         sub: 'Artisan Wood Planks • Satin Finish',
         style: 'wood_runner',
-        width: 4,
-        rate: 36
+        width: 4
       },
       {
         title: 'Royal Red Carpet (Streamlined 2.5m)',
         sub: 'Optimized Aisle • High Guest Space',
         style: 'red_carpet',
-        width: 2.5,
-        rate: 22
+        width: 2.5
       }
     ];
 
     walkwayAlternatives.forEach(alt => {
       const area = alt.width * (sceneState.walkway.length || 32);
-      const tPrice = area * alt.rate;
+      const tPrice = area * aislePrice(alt.style);
       const isActive = (sceneState.walkway.style === alt.style &&
                         Math.abs((sceneState.walkway.width || 4) - alt.width) < 0.2);
       const delta = tPrice - currentTotal;
@@ -4739,43 +2721,38 @@ function vpBuildOptions(type, dbItem, container) {
     const flooringAlternatives = [
       {
         title: 'Italian Carrara White Marble',
-        sub: 'High-Gloss Polished • Gold Veining ($45/m²)',
+        sub: 'High-Gloss Polished • Gold Veining',
         style: 'italian_white_marble',
-        rate: 45,
         colorHex: 0xf4f3f0
       },
       {
         title: 'Artisan Hardwood Walnut Parquet',
-        sub: 'Warm Wood Planks • Satin Lacquer ($38/m²)',
+        sub: 'Warm Wood Planks • Satin Lacquer',
         style: 'hardwood_walnut',
-        rate: 38,
         colorHex: 0x4b2d16
       },
       {
         title: 'Heritage Royal Floral Woven Carpet',
-        sub: 'Intricate Woven Floral Motif ($30/m²)',
+        sub: 'Intricate Woven Floral Motif',
         style: 'heritage_floral_carpet',
-        rate: 30,
         colorHex: 0x501824
       },
       {
         title: 'Plush Royal Red Velvet Carpet',
-        sub: 'Classic Wedding Red Velvet ($22/m²)',
+        sub: 'Classic Wedding Red Velvet',
         style: 'red_velvet_carpet',
-        rate: 22,
         colorHex: 0x721121
       },
       {
         title: 'Commercial Event Seamless Carpet',
-        sub: 'Clean Durable Charcoal Event Pile ($14/m²)',
+        sub: 'Clean Durable Charcoal Event Pile',
         style: 'standard_carpet',
-        rate: 14,
         colorHex: 0x333333
       }
     ];
 
     flooringAlternatives.forEach(alt => {
-      const tPrice = 120 * alt.rate;
+      const tPrice = (sceneState.room.priceFloor ? floorArea(sceneState) : 0) * floorPrice(alt.style);
       const curStyle = sceneState.room.floorStyle;
       const isActive = (curStyle === alt.style || (curStyle === 'white_marble' && alt.style === 'italian_white_marble') || (curStyle === 'polished_wood' && alt.style === 'hardwood_walnut'));
       const delta = tPrice - currentTotal;
@@ -4783,7 +2760,7 @@ function vpBuildOptions(type, dbItem, container) {
       vpMount3DCard({
         container: grid,
         title: alt.title,
-        sub: alt.sub,
+        sub: `${alt.sub} (${formatRate(floorPrice(alt.style))}/m²)`,
         colorHex: alt.colorHex,
         unitPrice: tPrice,
         totalPrice: tPrice,
@@ -4818,7 +2795,7 @@ function vpRefreshPriceDisplay(type) {
     totalImpact = unitPrice;
   }
 
-  if (unitPriceEl) unitPriceEl.textContent = formatPrice(unitPrice, activeCurrency);
+  if (unitPriceEl) unitPriceEl.textContent = unitPrice === totalImpact ? formatPrice(unitPrice) : formatRate(unitPrice);
   if (totalImpactEl) totalImpactEl.textContent = formatPrice(totalImpact, activeCurrency);
 }
 
@@ -4828,9 +2805,21 @@ function vpClosePicker() {
   _vpCurrentItemData = null;
   _vpOriginalStateSnapshot = null;
   vpHideSelectionIndicator();
-  vpDispose3DPreviews();
   const panel = document.getElementById('variant-picker-panel');
   if (panel) panel.classList.add('hidden');
+}
+
+// Take the clicked part of the hall away. Undo, or Add > Hall parts, brings it back.
+function vpRemoveCurrent() {
+  const { type, extra } = _vpCurrentItemData;
+  const part = { stage: 'stage', stage_sofa: 'sofa', stage_curtains: 'curtains', floral_arch: 'arch', walkway: 'aisle' }[type];
+  if (part) sceneState.hidden[part] = true;
+  else if (type === 'buffet') delete sceneState.buffetTable;
+  else if (type === 'chandelier') { sceneState.chandeliers.count--; ensureSpatialCoordinates(true); }
+  else if (extra.tableIndex !== undefined) { sceneState.tables.positions.splice(extra.tableIndex, 1); sceneState.tables.count--; }
+  openDrawer(null);
+  refreshScene();
+  showUndoToast('Removed');
 }
 
 // ─── Setup variant picker event listeners ─────────────────────────────────────
@@ -4838,10 +2827,11 @@ function setupVariantPickerUI() {
   document.getElementById('vp-close-btn')?.addEventListener('click', vpClosePicker);
   document.getElementById('vp-apply-btn')?.addEventListener('click', vpClosePicker);
   document.getElementById('vp-revert-btn')?.addEventListener('click', vpRevertChanges);
+  document.getElementById('vp-remove-btn').addEventListener('click', vpRemoveCurrent);
 
   // Close on Escape key
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && _vpPickerOpen) vpClosePicker();
+    if (e.key === 'Escape') { openDrawer(null); closeColorTemplatesModal(); }
   });
 }
 
@@ -4856,7 +2846,7 @@ function setupRaycasterClickDetection() {
   let _lastHandledTime = 0;
 
   function performRaycastPick(clientX, clientY) {
-    if (Date.now() - _lastHandledTime < 250) return;
+    if (Date.now() - _lastHandledTime < 250 || Date.now() - _suppressPick < 250) return;
     _lastHandledTime = Date.now();
 
     const rect = canvas.getBoundingClientRect();
@@ -4867,8 +2857,8 @@ function setupRaycasterClickDetection() {
 
     // Collect all renderable meshes in scene (excluding grid helper and indicators)
     const allObjects = [];
-    scene.traverse(child => {
-      if (child.isMesh && child !== gridHelper && child !== _vpIndicatorMesh) {
+    scene.traverseVisible(child => {
+      if (child.isMesh && child !== _vpIndicatorMesh) {
         allObjects.push(child);
       }
     });
@@ -4876,12 +2866,14 @@ function setupRaycasterClickDetection() {
     const intersects = _vpRaycaster.intersectObjects(allObjects, false);
     if (intersects.length === 0) {
       if (_vpPickerOpen) vpClosePicker();
+      selectItem(null);
       return;
     }
 
     // Identify tagged object. Prioritize foreground items (table, chair, stage_sofa, chandelier, floral_arch) over flooring.
     let tagged = null;
     let hitObject = null;
+    let chairTarget = null;
 
     // First pass: look for non-flooring furniture items
     for (const hit of intersects) {
@@ -4892,6 +2884,7 @@ function setupRaycasterClickDetection() {
           if (t.type !== 'flooring') {
             tagged = t;
             hitObject = obj;
+            chairTarget = chairSelectionTarget(hit);
             break;
           }
         }
@@ -4921,13 +2914,21 @@ function setupRaycasterClickDetection() {
       return;
     }
 
+    if (tagged.type === 'item') { vpClosePicker(); selectItem(tagged.itemId); return; }
+    selectItem(null);
+    // The floor and walls of a plain room are edited in the Room panel
+    if (tagged.type === 'flooring' && !isHall()) return;
+    let tableNode = hitObject;
+    while (tableNode && tableNode.userData.tableIndex === undefined) tableNode = tableNode.parent;
+    if (tableNode) tagged = { ...tagged, extra: { ...tagged.extra, tableIndex: tableNode.userData.tableIndex } };
+    if (chairTarget) hitObject = chairTarget;
     vpShowSelectionIndicator(hitObject);
     vpOpenPicker(tagged.type, { ...tagged.extra, itemId: tagged.itemId || vpGetDbItemId(tagged.type), targetObj: hitObject });
   }
 
   // Pointer Down
   canvas.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return; // Only left click
+    if (e.button !== 0 || !e.isPrimary || handOn()) { _pointerDownAt = null; return; } // a pinch is not a tap
     _pointerDownAt = { x: e.clientX, y: e.clientY, time: Date.now() };
   });
 
@@ -4944,15 +2945,9 @@ function setupRaycasterClickDetection() {
     }
   });
 
-  // Native Click fallback
-  canvas.addEventListener('click', e => {
-    if (e.button !== 0) return;
-    performRaycastPick(e.clientX, e.clientY);
-  });
-
   // Hover Tooltip & Cursor Pointer
   canvas.addEventListener('pointermove', e => {
-    if (_vpPickerOpen) {
+    if (_vpPickerOpen || e.buttons || e.pointerType === 'touch' || handOn()) {
       if (tooltip) tooltip.classList.add('hidden');
       canvas.style.cursor = 'default';
       return;
@@ -4965,8 +2960,8 @@ function setupRaycasterClickDetection() {
     _vpRaycaster.setFromCamera(_vpMouse, camera);
 
     const allObjects = [];
-    scene.traverse(child => {
-      if (child.isMesh && child !== gridHelper && child !== _vpIndicatorMesh) {
+    scene.traverseVisible(child => {
+      if (child.isMesh && child !== _vpIndicatorMesh) {
         allObjects.push(child);
       }
     });
@@ -5008,9 +3003,9 @@ function setupRaycasterClickDetection() {
     }
 
     if (found && foundInfo) {
-      const icon = VP_ICONS[foundInfo.type] || '🎨';
       const label = (foundInfo.type || 'item').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-      if (tooltipText) tooltipText.textContent = `${icon} Click to customize ${label}`;
+      if (tooltipText) tooltipText.toggleAttribute('data-no-translate', foundInfo.type === 'item' && (findItem(foundInfo.itemId) || {}).t === 'file');
+      if (tooltipText) tooltipText.textContent = foundInfo.type === 'item' ? foundInfo.extra.name : `Change ${label.toLowerCase()}`;
       if (tooltip) {
         tooltip.style.left = (e.clientX + 14) + 'px';
         tooltip.style.top = (e.clientY - 8) + 'px';
@@ -5024,1017 +3019,13 @@ function setupRaycasterClickDetection() {
       canvas.style.cursor = 'default';
     }
 
-    _vpHoveredObject = found ? intersects[0]?.object : null;
   });
+  canvas.addEventListener('pointerleave', () => tooltip.classList.add('hidden'));
 }
 
-function vpTagBanquetObjects() {
-  // Since we already patched the builder, the tagging is handled inline.
-  // This function is a no-op placeholder if builders already tag.
-}
-
+// 💰 BUDGET PANEL (prices and the solver are in budget.js)
 // ============================================================================
-// ⚖️ DATA-DRIVEN GREEDY KNAPSACK OPTIMIZER & CATEGORY BUDGET ALLOCATION
-// ============================================================================
-
-let protectedCategories = {
-  lockSeatingHardware: true, // Default: Core seating capacity is locked and never compromised!
-  chairs: false,
-  tables: false,
-  stage: false,
-  lighting: false,
-  walkway: false,
-  decor: false
-};
-
-let categoryBudgetSplits = {
-  seating: 0.45,
-  stage_decor: 0.35,
-  lighting_walkway: 0.20
-};
-
-function getCategoryGroupCost(group) {
-  const costData = calculateSceneTotalCost("USD");
-  let subtotal = 0;
-  costData.lineItems.forEach(item => {
-    if (group === "seating" && (item.category === "tables" || item.category === "chairs")) {
-      subtotal += item.subtotalUSD;
-    } else if (group === "stage_decor" && (item.category === "stage" || item.category === "decor" || item.category === "buffet" || item.category === "flooring")) {
-      subtotal += item.subtotalUSD;
-    } else if (group === "lighting_walkway" && (item.category === "lighting" || item.category === "walkway")) {
-      subtotal += item.subtotalUSD;
-    } else if (group === "workstations" && item.category === "office") {
-      subtotal += item.subtotalUSD;
-    }
-  });
-  return subtotal;
-}
-
-function getDowngradeSteps(state, protectedCats = {}) {
-  const steps = [];
-
-  // ==========================================================================
-  // BANQUET HALL ARCHETYPE STEPS (ELASTIC SKINS + PRESERVED CAPACITY)
-  // ==========================================================================
-  if (state.archetype !== "modern_office") {
-    const tCount = state.tables.count || 40;
-    const cTotalCount = tCount * (state.chairs.countPerTable || 10);
-
-    // ─── 1. CHAIR SASH WRAPS (Elastic Fabric Layer) ───
-    const curSash = state.chairs.sashType || "crimson_velvet";
-    if (!protectedCats.chairs) {
-      if (curSash === "royal_silk") {
-        const saving = cTotalCount * (8.0 - 6.0);
-        steps.push({
-          id: "sash_to_velvet",
-          category: "chairs",
-          group: "seating",
-          label: "Switch Chair Wraps (Royal Silk Sash → Crimson Velvet Tieback)",
-          dollarSavingUSD: saving,
-          qualityPainScore: 0.8,
-          efficiency: saving / 0.8,
-          apply: () => {
-            state.chairs.sashType = "crimson_velvet";
-            state.chairs.sashRate = 6.0;
-            state.chairs.sashColor = 7475489;
-          }
-        });
-      } else if (curSash === "crimson_velvet") {
-        const saving = cTotalCount * (6.0 - 4.0);
-        steps.push({
-          id: "sash_to_organza",
-          category: "chairs",
-          group: "seating",
-          label: "Switch Chair Wraps (Crimson Velvet → Golden Organza Sheer)",
-          dollarSavingUSD: saving,
-          qualityPainScore: 1.0,
-          efficiency: saving / 1.0,
-          apply: () => {
-            state.chairs.sashType = "organza_sheer";
-            state.chairs.sashRate = 4.0;
-            state.chairs.sashColor = 16766432;
-          }
-        });
-      } else if (curSash === "organza_sheer") {
-        const saving = cTotalCount * (4.0 - 2.0);
-        steps.push({
-          id: "sash_to_standard",
-          category: "chairs",
-          group: "seating",
-          label: "Switch Chair Wraps (Golden Organza → Standard Tailored Poly)",
-          dollarSavingUSD: saving,
-          qualityPainScore: 1.2,
-          efficiency: saving / 1.2,
-          apply: () => {
-            state.chairs.sashType = "standard_poly";
-            state.chairs.sashRate = 2.0;
-            state.chairs.sashColor = 16777215;
-          }
-        });
-      }
-    }
-
-    // ─── 2. TABLECLOTH WRAPS & FABRIC SKINS (Elastic Color & Material Layer) ───
-    const curWrap = state.tables.wrapType || "gold_brocade_zari";
-    if (!protectedCats.tables) {
-      if (curWrap === "gold_brocade_zari") {
-        const saving = tCount * (48.0 - 34.0);
-        steps.push({
-          id: "wrap_to_sapphire",
-          category: "tables",
-          group: "seating",
-          label: "Switch Tablecloth Wrap (Gold Brocade Zari → Royal Sapphire Satin)",
-          dollarSavingUSD: saving,
-          qualityPainScore: 1.0,
-          efficiency: saving / 1.0,
-          apply: () => {
-            state.tables.wrapType = "royal_sapphire";
-            state.tables.wrapRate = 34.0;
-            state.tables.clothColor = 1981066;
-            state.tables.wrapRoughness = 0.5;
-            state.tables.wrapMetalness = 0.2;
-          }
-        });
-      } else if (curWrap === "royal_sapphire") {
-        const saving = tCount * (34.0 - 28.0);
-        steps.push({
-          id: "wrap_to_crimson",
-          category: "tables",
-          group: "seating",
-          label: "Switch Tablecloth Wrap (Royal Sapphire → Heavy Velvet Crimson)",
-          dollarSavingUSD: saving,
-          qualityPainScore: 1.1,
-          efficiency: saving / 1.1,
-          apply: () => {
-            state.tables.wrapType = "velvet_crimson";
-            state.tables.wrapRate = 28.0;
-            state.tables.clothColor = 7475489;
-            state.tables.wrapRoughness = 0.75;
-            state.tables.wrapMetalness = 0.05;
-          }
-        });
-      } else if (curWrap === "velvet_crimson") {
-        const saving = tCount * (28.0 - 18.0);
-        steps.push({
-          id: "wrap_to_silk",
-          category: "tables",
-          group: "seating",
-          label: "Switch Tablecloth Wrap (Heavy Velvet → Pleated Ivory Silk)",
-          dollarSavingUSD: saving,
-          qualityPainScore: 1.3,
-          efficiency: saving / 1.3,
-          apply: () => {
-            state.tables.wrapType = "ivory_silk";
-            state.tables.wrapRate = 18.0;
-            state.tables.clothColor = 16645111;
-            state.tables.wrapRoughness = 0.6;
-            state.tables.wrapMetalness = 0.1;
-          }
-        });
-      } else if (curWrap === "ivory_silk") {
-        const saving = tCount * (18.0 - 8.0);
-        steps.push({
-          id: "wrap_to_linen",
-          category: "tables",
-          group: "seating",
-          label: "Switch Tablecloth Wrap (Pleated Silk → Crisp Cotton Linen)",
-          dollarSavingUSD: saving,
-          qualityPainScore: 1.5,
-          efficiency: saving / 1.5,
-          apply: () => {
-            state.tables.wrapType = "cotton_linen";
-            state.tables.wrapRate = 8.0;
-            state.tables.clothColor = 16777215;
-            state.tables.wrapRoughness = 0.9;
-            state.tables.wrapMetalness = 0.0;
-          }
-        });
-      }
-    }
-
-    // ─── 3. FLORAL BLOOM TIERS (Elastic Botanical Layer) ───
-    const curFloral = (state.stage.floralDecor && state.stage.floralDecor.flowerTier) ? state.stage.floralDecor.flowerTier : "dutch_roses_hydrangea";
-    if (!protectedCats.decor) {
-      if (curFloral === "luxury_peonies") {
-        steps.push({
-          id: "floral_to_orchids",
-          category: "decor",
-          group: "stage_decor",
-          label: "Tune Floral Tier (Imported Dutch Peonies → Exotic Royal Orchids)",
-          dollarSavingUSD: 350.0,
-          qualityPainScore: 1.2,
-          efficiency: 350.0 / 1.2,
-          apply: () => {
-            if (!state.stage.floralDecor) state.stage.floralDecor = {};
-            state.stage.floralDecor.flowerTier = "exotic_orchids";
-            state.stage.floralDecor.flowerType = "exotic_orchids";
-            state.stage.floralDecor.primaryColor = 10040319;
-          }
-        });
-      } else if (curFloral === "exotic_orchids") {
-        steps.push({
-          id: "floral_to_roses",
-          category: "decor",
-          group: "stage_decor",
-          label: "Tune Floral Tier (Royal Orchids → Fresh Dutch Roses & Hydrangea)",
-          dollarSavingUSD: 300.0,
-          qualityPainScore: 1.4,
-          efficiency: 300.0 / 1.4,
-          apply: () => {
-            if (!state.stage.floralDecor) state.stage.floralDecor = {};
-            state.stage.floralDecor.flowerTier = "dutch_roses_hydrangea";
-            state.stage.floralDecor.flowerType = "dutch_roses_hydrangea";
-            state.stage.floralDecor.primaryColor = 7475489;
-          }
-        });
-      } else if (curFloral === "dutch_roses_hydrangea") {
-        steps.push({
-          id: "floral_to_carnations",
-          category: "decor",
-          group: "stage_decor",
-          label: "Tune Floral Tier (Dutch Roses → White Carnations & Baby's Breath)",
-          dollarSavingUSD: 230.0,
-          qualityPainScore: 1.6,
-          efficiency: 230.0 / 1.6,
-          apply: () => {
-            if (!state.stage.floralDecor) state.stage.floralDecor = {};
-            state.stage.floralDecor.flowerTier = "carnations_gypsophila";
-            state.stage.floralDecor.flowerType = "carnations_gypsophila";
-            state.stage.floralDecor.primaryColor = 16777215;
-          }
-        });
-      } else if (curFloral === "carnations_gypsophila") {
-        steps.push({
-          id: "floral_to_marigold",
-          category: "decor",
-          group: "stage_decor",
-          label: "Tune Floral Tier (White Carnations → Heritage Vedic Marigold & Jasmine)",
-          dollarSavingUSD: 100.0,
-          qualityPainScore: 1.8,
-          efficiency: 100.0 / 1.8,
-          apply: () => {
-            if (!state.stage.floralDecor) state.stage.floralDecor = {};
-            state.stage.floralDecor.flowerTier = "marigold_jasmine";
-            state.stage.floralDecor.flowerType = "marigold_jasmine";
-            state.stage.floralDecor.primaryColor = 16104971;
-          }
-        });
-      }
-    }
-
-    // ─── 4. ARCHITECTURAL LIGHTING PACKAGES (Elastic Lighting Tier) ───
-    const curLight = (state.lighting && state.lighting.tier) ? state.lighting.tier : "palace_chandeliers";
-    if (!protectedCats.lighting) {
-      if (curLight === "palace_chandeliers") {
-        steps.push({
-          id: "light_to_dmx",
-          category: "lighting",
-          group: "lighting_walkway",
-          label: "Tune Lighting Package (Palace Crystal Chandeliers → Intelligent DMX Moving Beams)",
-          dollarSavingUSD: 1200.0,
-          qualityPainScore: 1.5,
-          efficiency: 1200.0 / 1.5,
-          apply: () => {
-            state.lighting.tier = "dmx_moving_beams";
-            state.chandeliers.style = "modern_rings";
-            state.chandeliers.count = 5;
-          }
-        });
-      } else if (curLight === "dmx_moving_beams") {
-        steps.push({
-          id: "light_to_pinspots",
-          category: "lighting",
-          group: "lighting_walkway",
-          label: "Tune Lighting Package (DMX Moving Beams → Warm Golden Banquet Pinspots)",
-          dollarSavingUSD: 750.0,
-          qualityPainScore: 1.7,
-          efficiency: 750.0 / 1.7,
-          apply: () => {
-            state.lighting.tier = "golden_pinspots";
-            state.chandeliers.style = "classic_crystal";
-            state.chandeliers.count = 3;
-          }
-        });
-      } else if (curLight === "golden_pinspots") {
-        steps.push({
-          id: "light_to_ambient",
-          category: "lighting",
-          group: "lighting_walkway",
-          label: "Tune Lighting Package (Golden Pinspots → Ambient Perimeter LED)",
-          dollarSavingUSD: 450.0,
-          qualityPainScore: 1.9,
-          efficiency: 450.0 / 1.9,
-          apply: () => {
-            state.lighting.tier = "ambient_led";
-            state.chandeliers.style = "classic_crystal";
-            state.chandeliers.count = 2;
-          }
-        });
-      }
-    }
-
-    // ─── 5. VENUE FLOORING MATERIALS (Elastic Surface Material Layer) ───
-    const curFloor = state.room.floorStyle || "italian_white_marble";
-    const floorArea = 120; // 120 m² main banquet focal zone
-    if (!protectedCats.stage && !protectedCats.decor) {
-      if (curFloor === "italian_white_marble" || curFloor === "white_marble") {
-        const saving = floorArea * (45.0 - 38.0);
-        steps.push({
-          id: "floor_to_hardwood",
-          category: "stage",
-          group: "stage_decor",
-          label: "Tune Venue Flooring (Italian Carrara Marble → Artisan Walnut Parquet)",
-          dollarSavingUSD: saving,
-          qualityPainScore: 1.6,
-          efficiency: saving / 1.6,
-          apply: () => { state.room.floorStyle = "hardwood_walnut"; }
-        });
-      } else if (curFloor === "hardwood_walnut" || curFloor === "polished_wood") {
-        const saving = floorArea * (38.0 - 30.0);
-        steps.push({
-          id: "floor_to_floral_carpet",
-          category: "stage",
-          group: "stage_decor",
-          label: "Tune Venue Flooring (Walnut Parquet → Heritage Royal Floral Woven Carpet)",
-          dollarSavingUSD: saving,
-          qualityPainScore: 1.8,
-          efficiency: saving / 1.8,
-          apply: () => { state.room.floorStyle = "heritage_floral_carpet"; }
-        });
-      } else if (curFloor === "heritage_floral_carpet") {
-        const saving = floorArea * (30.0 - 22.0);
-        steps.push({
-          id: "floor_to_red_velvet",
-          category: "stage",
-          group: "stage_decor",
-          label: "Tune Venue Flooring (Heritage Floral → Plush Royal Red Velvet Carpet)",
-          dollarSavingUSD: saving,
-          qualityPainScore: 2.0,
-          efficiency: saving / 2.0,
-          apply: () => { state.room.floorStyle = "red_velvet_carpet"; }
-        });
-      } else if (curFloor === "red_velvet_carpet") {
-        const saving = floorArea * (22.0 - 14.0);
-        steps.push({
-          id: "floor_to_standard_carpet",
-          category: "stage",
-          group: "stage_decor",
-          label: "Tune Venue Flooring (Red Velvet Carpet → Commercial Event Carpet)",
-          dollarSavingUSD: saving,
-          qualityPainScore: 2.3,
-          efficiency: saving / 2.3,
-          apply: () => { state.room.floorStyle = "standard_carpet"; }
-        });
-      }
-    }
-
-    // ─── 6. Walkway Material (Inlaid marble -> Red carpet) - Pain: 1.5 ───
-    if (!protectedCats.walkway && state.walkway.style !== "red_carpet") {
-      const wArea = (state.walkway.width || 4.0) * (state.walkway.length || 32.0);
-      const oldRate = state.walkway.style === "wood_runner" ? 36.0 : 55.0;
-      const saving = wArea * (oldRate - 22.0);
-      if (saving > 0) {
-        steps.push({
-          id: "walkway_material",
-          category: "walkway",
-          group: "lighting_walkway",
-          label: `Switch Aisle Runner (${(state.walkway.style || '').replace(/_/g, ' ')} → Royal Red Carpet)`,
-          dollarSavingUSD: saving,
-          qualityPainScore: 1.5,
-          efficiency: saving / 1.5,
-          apply: () => { state.walkway.style = "red_carpet"; }
-        });
-      }
-    }
-
-    // ─── 7. Walkway Width (Streamline to 2.5m) - Pain: 1.7 ───
-    if (!protectedCats.walkway && (state.walkway.width || 4.0) > 2.5) {
-      const oldW = state.walkway.width || 4.0;
-      const rate = state.walkway.style === "red_carpet" ? 22.0 : 55.0;
-      const saving = (oldW - 2.5) * (state.walkway.length || 32.0) * rate;
-      if (saving > 0) {
-        steps.push({
-          id: "walkway_width_25",
-          category: "walkway",
-          group: "lighting_walkway",
-          label: `Streamline Aisle Width (${oldW.toFixed(1)}m → 2.5m)`,
-          dollarSavingUSD: saving,
-          qualityPainScore: 1.7,
-          efficiency: saving / 1.7,
-          apply: () => { state.walkway.width = 2.5; }
-        });
-      }
-    }
-
-    // ─── 7b. Walkway Length (Streamline to 20m) - Pain: 1.9 ───
-    if (!protectedCats.walkway && (state.walkway.length || 32.0) > 20.0) {
-      const oldLen = state.walkway.length || 32.0;
-      const rate = state.walkway.style === "red_carpet" ? 22.0 : 55.0;
-      const saving = (state.walkway.width || 2.5) * (oldLen - 20.0) * rate;
-      if (saving > 0) {
-        steps.push({
-          id: "walkway_length_20",
-          category: "walkway",
-          group: "lighting_walkway",
-          label: `Streamline Aisle Length (${oldLen.toFixed(0)}m → 20m)`,
-          dollarSavingUSD: saving,
-          qualityPainScore: 1.9,
-          efficiency: saving / 1.9,
-          apply: () => { state.walkway.length = 20.0; }
-        });
-      }
-    }
-
-    // ─── 8. Stage Curtains Drop (6.5m -> 4.5m) - Pain: 1.8 ───
-    if (!protectedCats.stage && state.stage.curtains && (state.stage.curtains.length || 6.5) > 4.5) {
-      const oldLen = state.stage.curtains.length || 6.5;
-      const saving = (oldLen - 4.5) * 65.0;
-      steps.push({
-        id: "curtains_drop_45",
-        category: "stage",
-        group: "stage_decor",
-        label: `Adjust Velvet Stage Drapery Drop (${oldLen}m → 4.5m)`,
-        dollarSavingUSD: saving,
-        qualityPainScore: 1.8,
-        efficiency: saving / 1.8,
-        apply: () => { state.stage.curtains.length = 4.5; }
-      });
-    }
-
-    // ─── 9. Stage Sofa Count (3 -> 1) - Pain: 2.0 ───
-    if (!protectedCats.stage && state.stage.sofa && state.stage.sofa.count > 1) {
-      const oldCount = state.stage.sofa.count;
-      const saving = oldCount === 3 ? (950.0 - 480.0) : (720.0 - 480.0);
-      steps.push({
-        id: "sofa_count_1",
-        category: "stage",
-        group: "stage_decor",
-        label: `Refine Throne Set to Central Grand Maharaja Loveseat`,
-        dollarSavingUSD: saving,
-        qualityPainScore: 2.0,
-        efficiency: saving / 2.0,
-        apply: () => { state.stage.sofa.count = 1; }
-      });
-    }
-
-    // ─── 10. Stage Platform Footprint (12x6m -> 8x4m -> 6x3.5m) - Pain: 2.5 ───
-    if (!protectedCats.stage && (state.stage.width > 8.0 || state.stage.depth > 4.0)) {
-      const oldArea = (state.stage.width || 12.0) * (state.stage.depth || 6.0);
-      const newArea = 8.0 * 4.0;
-      const saving = (oldArea - newArea) * 42.0;
-      if (saving > 0) {
-        steps.push({
-          id: "stage_platform_8x4",
-          category: "stage",
-          group: "stage_decor",
-          label: `Optimize Stage Platform Footprint (${state.stage.width}m×${state.stage.depth}m → 8m×4m)`,
-          dollarSavingUSD: saving,
-          qualityPainScore: 2.5,
-          efficiency: saving / 2.5,
-          apply: () => { state.stage.width = 8.0; state.stage.depth = 4.0; }
-        });
-      }
-    } else if (!protectedCats.stage && (state.stage.width > 6.0 || state.stage.depth > 3.5)) {
-      const oldArea = (state.stage.width || 8.0) * (state.stage.depth || 4.0);
-      const newArea = 6.0 * 3.5;
-      const saving = (oldArea - newArea) * 42.0;
-      if (saving > 0) {
-        steps.push({
-          id: "stage_platform_6x35",
-          category: "stage",
-          group: "stage_decor",
-          label: `Optimize Stage Platform Footprint (${state.stage.width}m×${state.stage.depth}m → 6m×3.5m)`,
-          dollarSavingUSD: saving,
-          qualityPainScore: 2.7,
-          efficiency: saving / 2.7,
-          apply: () => { state.stage.width = 6.0; state.stage.depth = 3.5; }
-        });
-      }
-    }
-
-    // ─── 11. Chair Model & Variant Downgrades (Preserving 100% Guest Count!) ───
-    if (!protectedCats.chairs) {
-      if (state.chairs.style === "velvet_armchair") {
-        const saving = cTotalCount * (98.0 - 52.0);
-        steps.push({
-          id: "chair_model_to_chiavari_gold",
-          category: "chairs",
-          group: "seating",
-          label: `Switch Chair Model (Royal Velvet Armchair → Imperial Gold Chiavari)`,
-          dollarSavingUSD: saving,
-          qualityPainScore: 2.1,
-          efficiency: saving / 2.1,
-          apply: () => {
-            state.chairs.style = "chiavari";
-            state.chairs.frameColor = 0xd4af37;
-            const curCurtain = state.stage?.curtainColor;
-            if (curCurtain === 0x1e3a8a) state.chairs.cushionColor = 0x1e3a8a;
-            else if (curCurtain === 0x143622) state.chairs.cushionColor = 0x143622;
-            else if (curCurtain === 0xc97a7e) state.chairs.cushionColor = 0xc97a7e;
-            else state.chairs.cushionColor = 7475489;
-          }
-        });
-      } else if (state.chairs.style === "crossback") {
-        const saving = cTotalCount * (61.0 - 35.0);
-        steps.push({
-          id: "chair_model_to_chiavari_silver",
-          category: "chairs",
-          group: "seating",
-          label: `Switch Chair Model (French Crossback Wood → Chiavari Chrome Silver)`,
-          dollarSavingUSD: saving,
-          qualityPainScore: 2.3,
-          efficiency: saving / 2.3,
-          apply: () => {
-            state.chairs.style = "chiavari";
-            state.chairs.frameColor = 0xc0c0c0;
-            const curCurtain = state.stage?.curtainColor;
-            if (curCurtain === 0x1e3a8a) state.chairs.cushionColor = 0x1e3a8a;
-            else if (curCurtain === 0x143622) state.chairs.cushionColor = 0x143622;
-            else if (curCurtain === 0xc97a7e) state.chairs.cushionColor = 0xc97a7e;
-            else state.chairs.cushionColor = 16645111;
-          }
-        });
-      } else if (state.chairs.style === "chiavari" && state.chairs.frameColor === 13938487) {
-        // Gold Leaf -> Matte Black Onyx
-        const saving = cTotalCount * (52.0 - 40.0);
-        steps.push({
-          id: "chair_frame_onyx",
-          category: "chairs",
-          group: "seating",
-          label: `Switch Chair Finish (Imperial Gold Leaf → Sleek Matte Black Onyx)`,
-          dollarSavingUSD: saving,
-          qualityPainScore: 2.4,
-          efficiency: saving / 2.4,
-          apply: () => {
-            state.chairs.frameColor = 0x1c1917;
-          }
-        });
-      } else if (state.chairs.style === "chiavari" && state.chairs.frameColor === 0x1c1917) {
-        // Matte Black Onyx -> Value Chrome Silver
-        const saving = cTotalCount * (40.0 - 35.0);
-        steps.push({
-          id: "chair_frame_chrome_silver",
-          category: "chairs",
-          group: "seating",
-          label: `Switch Chair Finish (Matte Black Onyx → Polished Chrome Silver)`,
-          dollarSavingUSD: saving,
-          qualityPainScore: 2.6,
-          efficiency: saving / 2.6,
-          apply: () => {
-            state.chairs.frameColor = 0xc0c0c0;
-            const curCurtain = state.stage?.curtainColor;
-            if (curCurtain === 0x1e3a8a) state.chairs.cushionColor = 0x1e3a8a;
-            else if (curCurtain === 0x143622) state.chairs.cushionColor = 0x143622;
-            else if (curCurtain === 0xc97a7e) state.chairs.cushionColor = 0xc97a7e;
-            else state.chairs.cushionColor = 16645111;
-          }
-        });
-      }
-    }
-
-    // ─── 12. Table Model Size Scaling (Preserving 100% Table Count!) ───
-    if (!protectedCats.tables) {
-      const curRad = state.tables.radius || 0.9;
-      if (curRad >= 2.4) {
-        const saving = tCount * (160.0 - 95.0);
-        steps.push({
-          id: "table_scale_to_executive",
-          category: "tables",
-          group: "seating",
-          label: `Scale Table Dimensions (Grand Imperial 2.6m → Executive Banquet 1.8m)`,
-          dollarSavingUSD: saving,
-          qualityPainScore: 2.5,
-          efficiency: saving / 2.5,
-          apply: () => {
-            state.tables.radius = 1.8;
-          }
-        });
-      } else if (curRad >= 1.6) {
-        const saving = tCount * (95.0 - 45.0);
-        steps.push({
-          id: "table_scale_to_standard",
-          category: "tables",
-          group: "seating",
-          label: `Scale Table Dimensions (Executive Banquet 1.8m → Standard Banquet 0.9m)`,
-          dollarSavingUSD: saving,
-          qualityPainScore: 2.8,
-          efficiency: saving / 2.8,
-          apply: () => {
-            state.tables.radius = 0.9;
-          }
-        });
-      }
-    }
-  }
-
-  // ==========================================================================
-  // MODERN OFFICE ARCHETYPE STEPS
-  // ==========================================================================
-  else {
-    state.office = state.office || {};
-    if (!protectedCats.decor && state.office.hasFountain !== false) {
-      steps.push({
-        id: "office_fountain",
-        category: "office",
-        group: "workstations",
-        label: "Streamline Biophilic Feature (Remove Corner Fountain)",
-        dollarSavingUSD: 850.0,
-        qualityPainScore: 1.5,
-        efficiency: 850.0 / 1.5,
-        apply: () => { state.office.hasFountain = false; }
-      });
-    }
-
-    if (!protectedCats.chairs && state.office.chairFinish !== "breathable_mesh") {
-      const count = state.office.chairCount || 10;
-      steps.push({
-        id: "office_chair_mesh",
-        category: "office",
-        group: "workstations",
-        label: "Switch Executive Chairs to Breathable Ergonomic Mesh",
-        dollarSavingUSD: count * 40.0,
-        qualityPainScore: 2.0,
-        efficiency: (count * 40.0) / 2.0,
-        apply: () => { state.office.chairFinish = "breathable_mesh"; }
-      });
-    }
-
-    if (!protectedCats.tables && (state.office.deskCount || 6) > 4) {
-      steps.push({
-        id: "office_desk_count_4",
-        category: "office",
-        group: "workstations",
-        label: "Reconfigure Open-Plan Workstations (6 → 4 Desks)",
-        dollarSavingUSD: 2 * 280.0,
-        qualityPainScore: 4.2,
-        efficiency: 560.0 / 4.2,
-        apply: () => { state.office.deskCount = 4; }
-      });
-    }
-  }
-
-  return steps;
-}
-
-function runGreedyKnapsack(targetUSD, currency, protectedCats = {}, allowedGroups = null) {
-  const logs = [];
-  let maxIterations = 25;
-
-  while (maxIterations-- > 0) {
-    const currentCost = calculateSceneTotalCost("USD").totalUSD;
-    if (currentCost <= targetUSD) break;
-
-    let steps = getDowngradeSteps(sceneState, protectedCats);
-    if (allowedGroups) {
-      steps = steps.filter(s => allowedGroups.includes(s.group));
-    }
-
-    if (steps.length === 0) break;
-
-    // Sort by efficiency descending (highest dollar saved per unit of pain!)
-    steps.sort((a, b) => b.efficiency - a.efficiency);
-
-    const bestStep = steps[0];
-    if (bestStep.dollarSavingUSD <= 0) break;
-
-    bestStep.apply();
-    logs.push(`${bestStep.label} (Saved ${formatPrice(bestStep.dollarSavingUSD, currency)})`);
-  }
-
-  return logs;
-}
-
-function optimizeWithCategoryBudgets(totalTargetUSD, currency, strategy) {
-  const logs = [];
-  const groups = sceneState.archetype === "modern_office"
-    ? ["workstations"]
-    : ["lighting_walkway", "stage_decor", "seating"];
-
-  const categoryBudgets = {
-    seating: totalTargetUSD * (categoryBudgetSplits.seating || 0.45),
-    stage_decor: totalTargetUSD * (categoryBudgetSplits.stage_decor || 0.35),
-    lighting_walkway: totalTargetUSD * (categoryBudgetSplits.lighting_walkway || 0.20),
-    workstations: totalTargetUSD
-  };
-
-  // PASS 1: Optimize each category group against its allocated sub-budget
-  for (let grp of groups) {
-    const grpTarget = categoryBudgets[grp];
-    const grpCost = getCategoryGroupCost(grp);
-    if (grpCost > grpTarget) {
-      const pass1Logs = runGreedyKnapsack(grpTarget, currency, protectedCategories, [grp]);
-      logs.push(...pass1Logs);
-    }
-  }
-
-  // PASS 2: Cross-Category Surplus Reallocation (Pool surpluses to close any remaining deficits)
-  let totalCost = calculateSceneTotalCost("USD").totalUSD;
-  if (totalCost > totalTargetUSD) {
-    const pass2Logs = runGreedyKnapsack(totalTargetUSD, currency, protectedCategories, null);
-    logs.push(...pass2Logs);
-  }
-
-  return logs;
-}
-
-// ============================================================================
-// 🎨 STRATEGY CONFIGURATION & COLOR TEMPLATE HARMONIZATION
-// ============================================================================
-function configureSceneByStrategy(strategy, targetUSD, currency) {
-  const logs = [];
-  
-  // 1. Select & Apply Coordinated AI Color Template based on strategy tier
-  let templateId = "sapphire_silver_elegance";
-  if (strategy === "economy") {
-    templateId = (sceneState.theme && sceneState.theme.includes("vedic")) ? "vedic_saffron_marigold" : "blush_rose_pearl";
-  } else if (strategy === "luxury") {
-    templateId = (sceneState.theme && sceneState.theme.includes("emerald")) ? "emerald_champagne_brass" : "royal_crimson_gold";
-  } else {
-    templateId = "sapphire_silver_elegance";
-  }
-
-  applyColorTemplate(templateId, false);
-  const tpl = AI_COLOR_TEMPLATES.find(t => t.id === templateId);
-  if (tpl) {
-    logs.push(`Applied AI Color Template: "${tpl.name}" (${tpl.vibe})`);
-  }
-
-  // 2. Hardware / Material Specifications (100% Fixed Seating Capacity Preserved)
-  if (strategy === "economy") {
-    // Economy Tier: Crisp Cotton Linen wraps ($8/table), Chrome Silver chairs ($35/chair), 3x LED Modern Rings ($960), Loveseat ($480), Ambient LED ($400)
-    sceneState.tables.radius = 0.9;
-    sceneState.tables.wrapType = "cotton_linen";
-    sceneState.tables.clothColor = tpl ? (tpl.swatches.find(s => s.role === 'Base')?.color || 0xfffdf9) : 0xfffdf9;
-
-    sceneState.chairs.model = "standard_banquet";
-    sceneState.chairs.frameColor = 0xc0c0c0; // Chrome Silver
-    sceneState.chairs.sashType = "standard_poly";
-
-    sceneState.chandeliers.style = "modern_rings";
-    sceneState.chandeliers.count = 3;
-
-    sceneState.stage.sofa = sceneState.stage.sofa || {};
-    sceneState.stage.sofa.count = 1;
-
-    sceneState.lighting = { tier: "ambient_led" };
-    sceneState.floralDecor = { flowerTier: "carnations_gypsophila", flowerType: "carnations_gypsophila" };
-
-    logs.push(`Economy Strategy: Preserved 100% seating capacity with Cotton Linen wraps ($8), Chrome Silver chairs ($35), and 3x LED Modern Rings ($960)`);
-  } else if (strategy === "luxury") {
-    // Luxury Tier: VIP 1.8m banquet tables ($95), Gold Brocade Zari ($48), Imperial Gold chairs ($52-$98), 7x Cascading Chandeliers ($3,150), 3-Piece Maharaja Throne ($950)
-    sceneState.tables.radius = 1.8;
-    sceneState.tables.wrapType = "gold_brocade_zari";
-    sceneState.tables.clothColor = tpl ? (tpl.swatches.find(s => s.role === 'Accent')?.color || 0x721121) : 0x721121;
-
-    sceneState.chairs.model = "chiavari";
-    sceneState.chairs.frameColor = 0xd4af37; // Imperial Gold
-    sceneState.chairs.sashType = "gold_organza";
-
-    sceneState.chandeliers.style = "cascading";
-    sceneState.chandeliers.count = 7;
-
-    sceneState.stage.sofa = sceneState.stage.sofa || {};
-    sceneState.stage.sofa.count = 3;
-
-    sceneState.lighting = { tier: "palace_chandeliers" };
-    sceneState.floralDecor = { flowerTier: "dutch_roses_hydrangea", flowerType: "dutch_roses_hydrangea" };
-
-    logs.push(`Royal Luxury Strategy: VIP 1.8m banquet tables, Gold Brocade Zari ($48), 7x Cascading Crystal Chandeliers ($3,150), and 3-Piece Maharaja Throne ($950)`);
-  } else {
-    // Balanced Tier: 1.2m banquet tables, Pleated Silk wraps ($18), Gold Chiavari chairs ($52), 5x Cascading Chandeliers ($2,250), Double Thrones ($720)
-    sceneState.tables.radius = 1.2;
-    sceneState.tables.wrapType = "ivory_silk";
-    sceneState.tables.clothColor = tpl ? (tpl.swatches.find(s => s.role === 'Base')?.color || 0xfdfbf7) : 0xfdfbf7;
-
-    sceneState.chairs.model = "chiavari";
-    sceneState.chairs.frameColor = 0xd4af37;
-    sceneState.chairs.sashType = "gold_organza";
-
-    sceneState.chandeliers.style = "cascading";
-    sceneState.chandeliers.count = 5;
-
-    sceneState.stage.sofa = sceneState.stage.sofa || {};
-    sceneState.stage.sofa.count = 2;
-
-    sceneState.lighting = { tier: "golden_pinspots" };
-    sceneState.floralDecor = { flowerTier: "dutch_roses_hydrangea", flowerType: "dutch_roses_hydrangea" };
-
-    logs.push(`Balanced Strategy: Pleated Silk wraps ($18), Gold Chiavari chairs ($52), 5x Cascading Crystal Chandeliers ($2,250), and Double Imperial Thrones ($720)`);
-  }
-
-  ensureSpatialCoordinates(true);
-  return logs;
-}
-
-// ============================================================================
-// 🤝 INTERACTIVE TRADE-OFF NEGOTIATION LOOP (OPTIONS GENERATOR)
-// ============================================================================
-function generateTradeoffOptions(targetBudget, currency) {
-  const targetUSD = currency === "INR" ? targetBudget / USD_TO_INR : targetBudget;
-  const savedState = JSON.parse(JSON.stringify(sceneState));
-  const tCount = sceneState.tables.count || 40;
-  const cCount = sceneState.chairs.countPerTable || 10;
-  const totalGuests = tCount * cCount;
-
-  // PLAN A: Max Guest Seating (Economy Tier + Preserved Seating + Economy Color Template)
-  const stateA = JSON.parse(JSON.stringify(savedState));
-  sceneState = stateA;
-  const logsA = configureSceneByStrategy("economy", targetUSD, currency);
-  const costA = calculateSceneTotalCost("USD").totalUSD;
-  const deltaA = Math.abs(costA - targetUSD);
-  const descA = `AI Strategy: Strictly safeguards 100% capacity for all ${totalGuests} guests across ${tCount} tables. Streamlines to breathable Cotton Linen wraps ($8/table), Chrome Silver seating ($35), and 3x LED Modern Rings ($960). Saves ${formatPrice(deltaA, currency)} vs budget limit.`;
-
-  // PLAN B: Luxury Aesthetics (Royal Luxury Tier + 7x Chandeliers + Luxury Color Template)
-  const stateB = JSON.parse(JSON.stringify(savedState));
-  sceneState = stateB;
-  const logsB = configureSceneByStrategy("luxury", targetUSD, currency);
-  const costB = calculateSceneTotalCost("USD").totalUSD;
-  const descB = `AI Strategy: Opulent royal palace atmosphere for ${totalGuests} guests with VIP 1.8m Executive tables, heavy Gold Brocade Zari ($48), 7x Cascading Crystal chandeliers ($3,150), and 3-Piece Maharaja Throne ($950).`;
-
-  // PLAN C: Balanced Smart Fit (Balanced Tier + Silk Wraps + Balanced Color Template)
-  const stateC = JSON.parse(JSON.stringify(savedState));
-  sceneState = stateC;
-  const logsC = configureSceneByStrategy("balanced", targetUSD, currency);
-  const costC = calculateSceneTotalCost("USD").totalUSD;
-  const descC = `AI Strategy: Balanced elegance: Pleated Silk wraps ($18) with gold sashes, Gold Chiavari chairs ($52), 5x Cascading Crystal chandeliers ($2,250), and Double Imperial Thrones ($720) for ${totalGuests} guests.`;
-
-  // Restore original state
-  sceneState = savedState;
-  ensureSpatialCoordinates(true);
-  renderSceneFromState();
-
-  return [
-    { id: "capacity", title: "👥 Plan A: Max Seating", badge: "CAPACITY FIRST", costUSD: costA, desc: descA, state: stateA, logs: logsA, colorTemplateId: "blush_rose_pearl" },
-    { id: "luxury", title: "💎 Plan B: Luxury Aesthetics", badge: "LUXURY FIRST", costUSD: costB, desc: descB, state: stateB, logs: logsB, colorTemplateId: "royal_crimson_gold" },
-    { id: "balanced", title: "⚖️ Plan C: Balanced Fit", badge: "RECOMMENDED", costUSD: costC, desc: descC, state: stateC, logs: logsC, colorTemplateId: "sapphire_silver_elegance" }
-  ];
-}
-
-function renderTradeoffCards(options, currency, targetBudget = userTargetBudget) {
-  const box = document.getElementById('ai-tradeoff-box');
-  const container = document.getElementById('tradeoff-cards-container');
-  if (!box || !container) return;
-
-  container.innerHTML = '';
-  options.forEach((opt, idx) => {
-    const card = document.createElement('div');
-    card.className = `tradeoff-plan-card ${idx === 2 ? 'active' : ''}`;
-    card.dataset.planId = opt.id;
-    card.innerHTML = `
-      <div class="tradeoff-plan-top">
-        <span class="tradeoff-plan-title">${opt.title}</span>
-        <span class="tradeoff-plan-cost">${formatPrice(opt.costUSD, currency)}</span>
-      </div>
-      <div class="tradeoff-plan-desc">${opt.desc}</div>
-    `;
-
-    card.addEventListener('click', () => {
-      document.querySelectorAll('.tradeoff-plan-card').forEach(c => c.classList.remove('active'));
-      card.classList.add('active');
-      applyTradeoffPlan(opt, currency);
-    });
-
-    container.appendChild(card);
-  });
-
-  box.classList.remove('hidden');
-
-  // ✨ Real-Time Groq LLM Dynamic Strategy Enrichment
-  const badgeText = document.getElementById('tradeoff-ai-badge-text');
-  if (badgeText) badgeText.textContent = "✨ Groq AI Generating Contextual Advice...";
-
-  fetch('/api/ai-tradeoffs', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      target_budget: targetBudget,
-      currency: currency,
-      current_scene_state: {
-        tables: { count: sceneState.tables.count, radius: sceneState.tables.radius },
-        chairs: { countPerTable: sceneState.chairs.countPerTable, frameColor: sceneState.chairs.frameColor },
-        stage: { curtainColor: sceneState.stage.curtainColor },
-        chandeliers: { style: sceneState.chandeliers.style, count: sceneState.chandeliers.count },
-        room: { floorStyle: sceneState.room.floorStyle },
-        theme: sceneState.theme || "Grand Banquet"
-      }
-    })
-  })
-  .then(res => res.json())
-  .then(json => {
-    if (json && json.status === 'success' && json.data && json.data.plans) {
-      json.data.plans.forEach(aiPlan => {
-        const opt = options.find(o => o.id === aiPlan.id);
-        if (opt) {
-          if (aiPlan.desc) opt.desc = aiPlan.desc;
-          if (aiPlan.title) opt.title = aiPlan.title;
-          if (aiPlan.ai_highlights && Array.isArray(aiPlan.ai_highlights)) {
-            opt.logs = aiPlan.ai_highlights;
-          }
-          if (aiPlan.color_template) {
-            opt.colorTemplateId = aiPlan.color_template;
-          }
-
-          const card = container.querySelector(`[data-plan-id="${aiPlan.id}"]`);
-          if (card) {
-            const titleEl = card.querySelector('.tradeoff-plan-title');
-            const descEl = card.querySelector('.tradeoff-plan-desc');
-            if (titleEl && aiPlan.title) titleEl.textContent = aiPlan.title;
-            if (descEl && aiPlan.desc) descEl.textContent = aiPlan.desc;
-          }
-        }
-      });
-      if (badgeText) badgeText.textContent = "✨ AI Tailored by Llama-3.3-70B";
-    }
-  })
-  .catch(err => {
-    console.warn("[GROQ TRADEOFF CLIENT] Fallback to local dynamic generator:", err);
-    if (badgeText) badgeText.textContent = "✨ AI Dynamic Engine Active";
-  });
-}
-
-function applyTradeoffPlan(plan, currency) {
-  sceneState = JSON.parse(JSON.stringify(plan.state));
-
-  // Apply coordinated color template if specified by AI
-  if (plan.colorTemplateId) {
-    applyColorTemplate(plan.colorTemplateId, false);
-  }
-
-  ensureSpatialCoordinates(true);
-  renderSceneFromState();
-  updateUIStats();
-  syncDimensionSlidersFromState();
-  updateBudgetUI();
-
-  const finalCost = calculateSceneTotalCost("USD").totalUSD;
-  showGlobalToast("⚡ Trade-Off Applied", `Applied ${plan.title}: Venue updated to ${formatPrice(finalCost, currency)}`);
-
-  const rationaleBox = document.getElementById('ai-rationale-box');
-  const rationaleContent = document.getElementById('ai-rationale-content');
-  if (rationaleBox && rationaleContent) {
-    let html = `<strong>⚡ Applied ${plan.title} (${formatPrice(finalCost, currency)}):</strong><ul>`;
-    plan.logs.forEach(l => { html += `<li>• ${l}</li>`; });
-    html += `</ul>`;
-    rationaleContent.innerHTML = html;
-    rationaleBox.classList.remove('hidden');
-  }
-}
-
-function optimizeSceneToBudget(targetBudget, currency = activeCurrency, strategy = currentBudgetStrategy) {
-  const targetUSD = currency === "INR" ? (targetBudget / USD_TO_INR) : targetBudget;
-  const initialCost = calculateSceneTotalCost("USD").totalUSD;
-  const logs = [];
-
-  console.log(`[AI BUDGET OPTIMIZER - DATA DRIVEN] Target: $${targetUSD.toFixed(0)} | Initial: $${initialCost.toFixed(0)} | Strategy: ${strategy}`);
-
-  // 1. Apply selected Strategy specifications & coordinated Color Template
-  const stratLogs = configureSceneByStrategy(strategy, targetUSD, currency);
-  logs.push(...stratLogs);
-
-  // 2. Fine-tune with knapsack if initial target constraint requires further adjustments
-  const currentCost = calculateSceneTotalCost("USD").totalUSD;
-  if (currentCost > targetUSD && strategy === "economy") {
-    const optLogs = optimizeWithCategoryBudgets(targetUSD, currency, strategy);
-    logs.push(...optLogs);
-  }
-
-  // 3. Always generate & display the 3 differentiated Trade-Off plans
-  const tradeoffOptions = generateTradeoffOptions(targetBudget, currency);
-  renderTradeoffCards(tradeoffOptions, currency);
-
-  ensureSpatialCoordinates(true);
-  renderSceneFromState();
-  updateUIStats();
-  syncDimensionSlidersFromState();
-  updateBudgetUI();
-
-  const finalCost = calculateSceneTotalCost("USD").totalUSD;
-  const isWithin = finalCost <= targetUSD;
-  const variance = Math.abs(finalCost - targetUSD);
-
-  const harmony = calculateAestheticHarmonyScore();
-  const summary = isWithin
-    ? `⚡ AI Adjusted Scene to ${formatPrice(finalCost, currency)} (${formatPrice(variance, currency)} within budget limit)! Color Harmony: ${harmony.score}% (${harmony.verdict})`
-    : `⚡ AI Optimized Scene to ${formatPrice(finalCost, currency)} (Closest fit to budget)! Color Harmony: ${harmony.score}% (${harmony.verdict})`;
-
-  const rationaleBox = document.getElementById('ai-rationale-box');
-  const rationaleContent = document.getElementById('ai-rationale-content');
-  if (rationaleBox && rationaleContent) {
-    let html = `<strong>${summary}</strong><ul>`;
-    logs.forEach(l => { html += `<li>• ${l}</li>`; });
-    html += `</ul>`;
-    rationaleContent.innerHTML = html;
-    rationaleBox.classList.remove('hidden');
-  }
-
-  return {
-    initialCostUSD: initialCost,
-    finalCostUSD: finalCost,
-    isWithin: isWithin,
-    summary: summary,
-    logs: logs
-  };
-}
+let protectedCategories = {}; // price categories the solver must leave alone
 
 function updateBudgetUI() {
   const costData = calculateSceneTotalCost(activeCurrency);
@@ -6066,87 +3057,49 @@ function updateBudgetUI() {
     meterBar.className = 'meter-bar-fill ' + (pct > 105 ? 'status-danger' : (pct >= 90 ? 'status-warning' : 'status-safe'));
   }
 
+  document.querySelectorAll('.b-chip').forEach(c => c.classList.toggle('active', Number(c.dataset.value) === target));
+
   const diff = currentCost - target;
+  if (statDelta) statDelta.classList.toggle('over', diff > 0);
+  if (varianceText) varianceText.classList.toggle('over', diff > 0);
   if (diff > 0) {
-    const diffStr = `+${formatPrice(diff / (activeCurrency === 'INR' ? USD_TO_INR : 1.0), activeCurrency)} Over`;
+    const diffStr = `${formatPrice(diff / (activeCurrency === 'INR' ? USD_TO_INR : 1.0), activeCurrency)} over`;
     if (heroDelta) {
       heroDelta.textContent = diffStr;
-      heroDelta.className = 'budget-delta-badge positive';
-      heroDelta.style.background = 'rgba(239, 68, 68, 0.2)';
-      heroDelta.style.color = '#f87171';
-      heroDelta.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+      heroDelta.className = 'budget-delta-badge over';
     }
     if (statDelta) {
-      statDelta.textContent = `(${diffStr})`;
-      statDelta.style.color = '#f87171';
+      statDelta.textContent = diffStr;
     }
     if (varianceText) {
-      varianceText.textContent = `⚠️ Over Budget by ${formatPrice(diff / (activeCurrency === 'INR' ? USD_TO_INR : 1.0), activeCurrency)}`;
-      varianceText.style.color = '#f87171';
+      varianceText.textContent = `Over by ${formatPrice(diff / (activeCurrency === 'INR' ? USD_TO_INR : 1.0), activeCurrency)}`;
     }
   } else {
-    const diffStr = `${formatPrice(Math.abs(diff) / (activeCurrency === 'INR' ? USD_TO_INR : 1.0), activeCurrency)} Surplus`;
+    const diffStr = `${formatPrice(Math.abs(diff) / (activeCurrency === 'INR' ? USD_TO_INR : 1.0), activeCurrency)} left`;
     if (heroDelta) {
-      heroDelta.textContent = `✅ ${diffStr}`;
-      heroDelta.className = 'budget-delta-badge negative';
-      heroDelta.style.background = 'rgba(34, 197, 94, 0.2)';
-      heroDelta.style.color = '#4ade80';
-      heroDelta.style.borderColor = 'rgba(34, 197, 94, 0.4)';
+      heroDelta.textContent = `${diffStr}`;
+      heroDelta.className = 'budget-delta-badge';
     }
     if (statDelta) {
-      statDelta.textContent = `(✅ ${diffStr})`;
-      statDelta.style.color = '#4ade80';
+      statDelta.textContent = diffStr;
     }
     if (varianceText) {
-      varianceText.textContent = `✅ Within Budget (${diffStr} remaining)`;
-      varianceText.style.color = '#4ade80';
+      varianceText.textContent = diffStr;
     }
   }
 
-  // Update Category Sub-Budget Allocations
-  const totalTargetUSD = activeCurrency === 'INR' ? (target / USD_TO_INR) : target;
-  const seatingAllocUSD = totalTargetUSD * (categoryBudgetSplits.seating || 0.45);
-  const stageAllocUSD = totalTargetUSD * (categoryBudgetSplits.stage_decor || 0.35);
-  const lightingAllocUSD = totalTargetUSD * (categoryBudgetSplits.lighting_walkway || 0.20);
-
-  const seatingCostUSD = getCategoryGroupCost("seating");
-  const stageCostUSD = getCategoryGroupCost("stage_decor");
-  const lightingCostUSD = getCategoryGroupCost("lighting_walkway");
-
-  const elSeat = document.getElementById('cat-alloc-seating');
-  const barSeat = document.getElementById('cat-bar-seating');
-  if (elSeat) elSeat.textContent = `${formatPrice(seatingCostUSD, activeCurrency)} / ${formatPrice(seatingAllocUSD, activeCurrency)}`;
-  if (barSeat) {
-    const p = seatingAllocUSD > 0 ? Math.min(100, Math.round((seatingCostUSD / seatingAllocUSD) * 100)) : 100;
-    barSeat.style.width = `${p}%`;
-    barSeat.style.background = (seatingCostUSD > seatingAllocUSD) ? '#ef4444' : '#4ade80';
-  }
-
-  const elStage = document.getElementById('cat-alloc-stage');
-  const barStage = document.getElementById('cat-bar-stage');
-  if (elStage) elStage.textContent = `${formatPrice(stageCostUSD, activeCurrency)} / ${formatPrice(stageAllocUSD, activeCurrency)}`;
-  if (barStage) {
-    const p = stageAllocUSD > 0 ? Math.min(100, Math.round((stageCostUSD / stageAllocUSD) * 100)) : 100;
-    barStage.style.width = `${p}%`;
-    barStage.style.background = (stageCostUSD > stageAllocUSD) ? '#ef4444' : '#4ade80';
-  }
-
-  const elLight = document.getElementById('cat-alloc-lighting');
-  const barLight = document.getElementById('cat-bar-lighting');
-  if (elLight) elLight.textContent = `${formatPrice(lightingCostUSD, activeCurrency)} / ${formatPrice(lightingAllocUSD, activeCurrency)}`;
-  if (barLight) {
-    const p = lightingAllocUSD > 0 ? Math.min(100, Math.round((lightingCostUSD / lightingAllocUSD) * 100)) : 100;
-    barLight.style.width = `${p}%`;
-    barLight.style.background = (lightingCostUSD > lightingAllocUSD) ? '#ef4444' : '#4ade80';
-  }
+  renderSpendBars(costData);
+  document.getElementById('budget-hero-sub').textContent = rateNote(costData);
 
   // Sync Category Protect Chips UI
   document.querySelectorAll('.btn-protect-chip').forEach(chip => {
     const cat = chip.dataset.cat;
     chip.classList.toggle('active', !!protectedCategories[cat]);
+    chip.setAttribute('aria-pressed', String(!!protectedCategories[cat]));
   });
 
   renderReceiptTable(costData);
+  changed();
 }
 
 function renderReceiptTable(costData) {
@@ -6160,68 +3113,31 @@ function renderReceiptTable(costData) {
   data.lineItems.forEach(item => {
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td><strong>${item.name}</strong></td>
-      <td style="color: rgba(255,255,255,0.6);">${item.specs}</td>
-      <td class="receipt-num">${formatPrice(item.unitRateUSD, activeCurrency)}</td>
+      <td><strong>${item.name}</strong>${sampleTag(item, data) && ' <span class="badge-tag">Sample</span>'}</td>
+      <td class="note">${item.specs}</td>
+      <td class="receipt-num">${lineRate(item)}</td>
       <td class="receipt-num">${item.count}</td>
-      <td class="receipt-num" style="color: #4ade80;">${formatPrice(item.subtotalUSD, activeCurrency)}</td>
+      <td class="receipt-num">${formatPrice(item.subtotalUSD, activeCurrency)}</td>
     `;
     tbody.appendChild(tr);
   });
 
   tfoot.innerHTML = `
     <tr>
-      <td colspan="4"><strong>GRAND TOTAL ESTIMATED VENUE COST</strong></td>
-      <td class="receipt-num" style="font-size: 13px; font-weight: 800; color: #4ade80;">${formatPrice(data.totalUSD, activeCurrency)}</td>
+      <td colspan="4"><strong>${totalLabel(data)}</strong></td>
+      <td class="receipt-num">${formatPrice(data.totalUSD, activeCurrency)}</td>
     </tr>
   `;
+  document.getElementById('receipt-note').textContent = rateNote(data);
 }
 
 function renderCatalogTab() {
   const container = document.getElementById('catalog-items-container');
-  if (!container) return;
   container.innerHTML = '';
-
-  const db = itemCatalogDB || DEFAULT_CATALOG_DB;
-  const items = db.items || {};
-
-  Object.values(items).forEach(item => {
-    const card = document.createElement('div');
-    card.className = 'catalog-item-card';
-
-    let variantsHtml = '';
-    if (item.dimension_variants && item.dimension_variants.length > 0) {
-      variantsHtml = '<div class="catalog-variants-row">' +
-        item.dimension_variants.map(v => `<span class="variant-pill">${v.name}</span>`).join('') +
-        '</div>';
-    } else if (item.variants && item.variants.length > 0) {
-      variantsHtml = '<div class="catalog-variants-row">' +
-        item.variants.map(v => `<span class="variant-pill">${v.name}: $${v.price_usd || v.price}</span>`).join('') +
-        '</div>';
-    }
-
-    let formulaHtml = '';
-    if (item.pricing && item.pricing.formula) {
-      formulaHtml = `<div class="catalog-formula-box">📐 Formula: ${item.pricing.formula}</div>`;
-    } else if (item.pricing && item.pricing.base_price_usd) {
-      formulaHtml = `<div class="catalog-formula-box">💵 Base Price: $${item.pricing.base_price_usd}</div>`;
-    }
-
-    card.innerHTML = `
-      <div class="catalog-item-top">
-        <div class="catalog-title-group">
-          <span class="catalog-icon">${item.category === 'tables' ? '🍽️' : (item.category === 'chairs' ? '🪑' : (item.category === 'lighting' ? '✨' : '👑'))}</span>
-          <div>
-            <h4>${item.name}</h4>
-            <span class="catalog-cat-badge">${item.category || 'VENUE'}</span>
-          </div>
-        </div>
-      </div>
-      <p class="catalog-desc">${item.description || ''}</p>
-      ${variantsHtml}
-      ${formulaHtml}
-    `;
-    container.appendChild(card);
+  let group = '';
+  priceItems().forEach(p => {
+    if (p.group !== group) container.append(el('h4', { className: 'section-title', text: group = p.group }));
+    container.append(el('div', { className: 'rate-row' }, el('span', { className: 'rate-name' }, p.name, el('span', { className: 'note', text: `${p.unit}, ${ownRate(p.key) ? 'your rate' : 'sample price'}` })), el('span', { className: 'rate-price', text: formatRate(rate(p.key, p.usd)) })));
   });
 }
 
@@ -6232,21 +3148,21 @@ function syncDimensionSlidersFromState() {
   const pTable = document.getElementById('price-table-unit');
   if (sRadius) sRadius.value = r;
   if (vRadius) vRadius.textContent = `${r.toFixed(2)}m (${(r * 2).toFixed(1)}m dia)`;
-  if (pTable) pTable.textContent = `${formatPrice(calculateTableUnitPrice(r, sceneState.tables.clothColor), activeCurrency)} / table`;
+  if (pTable) pTable.textContent = `${formatRate(calculateTableUnitPrice(r))} / table`;
 
-  const tCount = sceneState.tables.count || 40;
+  const tCount = sceneState.tables.count;
   const sTCount = document.getElementById('slider-table-count');
   const vTCount = document.getElementById('val-table-count');
   if (sTCount) sTCount.value = tCount;
   if (vTCount) vTCount.textContent = `${tCount} Tables`;
 
-  const cCount = sceneState.chairs.countPerTable || 10;
+  const cCount = sceneState.chairs.countPerTable;
   const sCCount = document.getElementById('slider-chair-count');
   const vCCount = document.getElementById('val-chair-count');
   const pChair = document.getElementById('price-chair-unit');
   if (sCCount) sCCount.value = cCount;
   if (vCCount) vCCount.textContent = `${cCount} Chairs`;
-  if (pChair) pChair.textContent = `${formatPrice(calculateChairUnitPrice(sceneState.chairs.style, sceneState.chairs.frameColor, sceneState.chairs.cushionColor), activeCurrency)} / chair`;
+  if (pChair) pChair.textContent = `${formatRate(calculateChairUnitPrice())} / chair`;
 
   const stgW = sceneState.stage.width || 12.0;
   const sStgW = document.getElementById('slider-stage-width');
@@ -6260,7 +3176,7 @@ function syncDimensionSlidersFromState() {
   const pStage = document.getElementById('price-stage-total');
   if (sStgD) sStgD.value = stgD;
   if (vStgD) vStgD.textContent = `${stgD.toFixed(1)}m (${(stgW * stgD).toFixed(0)} m²)`;
-  if (pStage) pStage.textContent = `${formatPrice(450.0 + (stgW * stgD * 42.0) + 180.0, activeCurrency)} stage`;
+  if (pStage) pStage.textContent = `${formatPrice(stagePrice(sceneState.stage), activeCurrency)} stage`;
 
   const curtLen = (sceneState.stage.curtains && sceneState.stage.curtains.length) ? sceneState.stage.curtains.length : 6.5;
   const sCurt = document.getElementById('slider-curtain-length');
@@ -6268,15 +3184,15 @@ function syncDimensionSlidersFromState() {
   const pCurt = document.getElementById('price-curtain-total');
   if (sCurt) sCurt.value = curtLen;
   if (vCurt) vCurt.textContent = `${curtLen.toFixed(1)}m drop`;
-  if (pCurt) pCurt.textContent = `${formatPrice(300.0 + (curtLen * 65.0), activeCurrency)} drapes`;
+  if (pCurt) pCurt.textContent = `${formatPrice(curtainPrice(curtLen), activeCurrency)} drapes`;
 
-  const chCount = sceneState.chandeliers.count || 5;
+  const chCount = sceneState.chandeliers.count;
   const sCh = document.getElementById('slider-chandelier-count');
   const vCh = document.getElementById('val-chandelier-count');
   const pCh = document.getElementById('price-chandelier-unit');
   if (sCh) sCh.value = chCount;
   if (vCh) vCh.textContent = `${chCount} Jhumer`;
-  if (pCh) pCh.textContent = `${formatPrice(sceneState.chandeliers.style === 'modern_rings' ? 320.0 : 450.0, activeCurrency)} / unit`;
+  if (pCh) pCh.textContent = `${formatRate(chandelierPrice(sceneState.chandeliers.style))} / unit`;
 
   const wwW = sceneState.walkway.width || 4.0;
   const sWw = document.getElementById('slider-walkway-width');
@@ -6284,22 +3200,29 @@ function syncDimensionSlidersFromState() {
   const pWw = document.getElementById('price-walkway-total');
   if (sWw) sWw.value = wwW;
   if (vWw) vWw.textContent = `${wwW.toFixed(1)}m`;
-  if (pWw) pWw.textContent = `${formatPrice(wwW * 32.0 * 55.0, activeCurrency)} runner`;
+  if (pWw) pWw.textContent = `${formatPrice(wwW * sceneState.walkway.length * aislePrice(sceneState.walkway.style), activeCurrency)} runner`;
+}
+
+// The target is stored in the chosen currency; formatPrice expects dollars.
+function formatTarget() {
+  return formatPrice(activeCurrency === 'INR' ? userTargetBudget / USD_TO_INR : userTargetBudget, activeCurrency);
 }
 
 function setCurrency(curr) {
   if (curr === activeCurrency) return;
-  const oldCurr = activeCurrency;
+  const oldCurr = activeCurrency, plans = document.getElementById('ai-tradeoff-box'), planning = plans && !plans.classList.contains('hidden');
   activeCurrency = curr;
 
   if (curr === "INR" && oldCurr === "USD") {
-    userTargetBudget = Math.round(userTargetBudget * USD_TO_INR);
+    userTargetBudget = Math.round(userTargetBudget * USD_TO_INR * 100) / 100; // looking in dollars and back must not change it
   } else if (curr === "USD" && oldCurr === "INR") {
-    userTargetBudget = Math.round(userTargetBudget / USD_TO_INR);
+    userTargetBudget = userTargetBudget / USD_TO_INR;
   }
 
   const input = document.getElementById('input-target-budget');
-  if (input) input.value = userTargetBudget;
+  if (input) input.value = Math.round(userTargetBudget);
+
+  document.querySelectorAll('.curr-btn').forEach(b => b.classList.toggle('active', b.dataset.currency === curr));
 
   const symLabel = document.getElementById('curr-symbol-label');
   if (symLabel) symLabel.textContent = curr === "INR" ? "₹" : "$";
@@ -6307,6 +3230,8 @@ function setCurrency(curr) {
   renderQuickChips();
   updateBudgetUI();
   syncDimensionSlidersFromState();
+  renderCatalogTab();
+  if (planning) showBudgetPlans();
 }
 
 function renderQuickChips() {
@@ -6316,24 +3241,15 @@ function renderQuickChips() {
 
   const presets = activeCurrency === "INR"
     ? [
-        { label: "₹5 Lakh", val: 500000 },
-        { label: "₹10 Lakh", val: 1000000 },
-        { label: "₹15 Lakh", val: 1500000 },
-        { label: "₹25 Lakh", val: 2500000 },
-        { label: "₹40 Lakh", val: 4000000 }
+        // around what this kind of room usually costs
+        ...[0.4, 0.6, 0.8, 1, 1.5].map(k => roomType().budgetINR * k).map(v => ({ label: `₹${+(v / 1e5).toFixed(1)} lakh`, val: v }))
       ]
-    : [
-        { label: "$8,000", val: 8000 },
-        { label: "$12,000", val: 12000 },
-        { label: "$15,000", val: 15000 },
-        { label: "$20,000", val: 20000 },
-        { label: "$30,000", val: 30000 },
-        { label: "$50,000", val: 50000 }
-      ];
+    : [0.4, 0.6, 0.8, 1, 1.5].map(k => Math.round(roomType().budgetINR * k / USD_TO_INR / 500) * 500 || 500).map(v => ({ label: `$${v.toLocaleString('en-US')}`, val: v }));
 
   presets.forEach(p => {
     const chip = document.createElement('button');
-    chip.className = `b-chip ${userTargetBudget === p.val ? 'active' : ''}`;
+    chip.className = `b-chip ${Math.abs(userTargetBudget - p.val) < 0.5 ? 'active' : ''}`;
+    chip.dataset.value = p.val;
     chip.textContent = p.label;
     chip.addEventListener('click', () => {
       userTargetBudget = p.val;
@@ -6347,6 +3263,7 @@ function renderQuickChips() {
 }
 
 function setupBudgetEventListeners() {
+  document.addEventListener('studio:changed', hideOldPlans);
   // Tabs switching
   document.querySelectorAll('.b-tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -6362,52 +3279,19 @@ function setupBudgetEventListeners() {
       if (tDim) tDim.classList.toggle('hidden', tabKey !== 'dimensions');
       if (tCat) tCat.classList.toggle('hidden', tabKey !== 'catalog');
       if (tQuote) tQuote.classList.toggle('hidden', tabKey !== 'quote');
+      document.getElementById('tab-budget-rates').classList.toggle('hidden', tabKey !== 'rates');
 
       if (tabKey === 'dimensions') syncDimensionSlidersFromState();
       if (tabKey === 'catalog') renderCatalogTab();
       if (tabKey === 'quote') renderReceiptTable();
+      if (tabKey === 'rates') renderRatesTab(true);
     });
   });
 
   // Currency Toggle
   document.querySelectorAll('.curr-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.curr-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      const newCurr = btn.dataset.currency;
-      setCurrency(newCurr);
-    });
-  });
-
-  // Strategy Selector
-  document.querySelectorAll('.strat-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.strat-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentBudgetStrategy = btn.dataset.strategy;
-      const opt = optimizeSceneToBudget(userTargetBudget, activeCurrency, currentBudgetStrategy);
-      showGlobalToast(
-        "⚡ Strategy Applied",
-        `Switched to ${btn.textContent.trim()} Strategy: ${formatPrice(opt.finalCostUSD, activeCurrency)}`
-      );
-    });
-  });
-
-  // Category Protection Toggle Chips
-  document.querySelectorAll('.btn-protect-chip').forEach(chip => {
-    chip.addEventListener('click', () => {
-      const cat = chip.dataset.cat;
-      if (cat && protectedCategories[cat] !== undefined) {
-        protectedCategories[cat] = !protectedCategories[cat];
-        chip.classList.toggle('active', !!protectedCategories[cat]);
-        showGlobalToast(
-          protectedCategories[cat] ? "🔒 Category Protected" : "🔓 Protection Removed",
-          protectedCategories[cat]
-            ? `${cat.toUpperCase()} locked! AI Knapsack will exclude it from cuts.`
-            : `${cat.toUpperCase()} unlocked for AI optimization.`
-        );
-        updateBudgetUI();
-      }
+      setCurrency(btn.dataset.currency);
     });
   });
 
@@ -6423,52 +3307,7 @@ function setupBudgetEventListeners() {
     });
   }
 
-  // 1-Click AI Auto Adjust Button with Instant Visual Feedback
-  const btnRunAdjust = document.getElementById('btn-run-ai-adjust');
-  if (btnRunAdjust) {
-    btnRunAdjust.addEventListener('click', () => {
-      btnRunAdjust.classList.add('loading');
-      const origHtml = btnRunAdjust.innerHTML;
-      btnRunAdjust.innerHTML = `<span>⏳</span><span>AI Optimizing Venue to Budget...</span>`;
-      btnRunAdjust.disabled = true;
-
-      setTimeout(() => {
-        const result = optimizeSceneToBudget(userTargetBudget, activeCurrency, currentBudgetStrategy);
-        btnRunAdjust.classList.remove('loading');
-        btnRunAdjust.classList.add('success');
-        btnRunAdjust.innerHTML = `<span>✅</span><span>Scene Optimized to ${formatPrice(result.finalCostUSD, activeCurrency)}!</span>`;
-
-        // ⚡ Floating global toast notification
-        showGlobalToast("⚡ AI Auto-Adjust Applied", result.summary);
-
-        // Scroll rationale box into view smoothly inside drawer
-        const rationaleBox = document.getElementById('ai-rationale-box');
-        if (rationaleBox) {
-          rationaleBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
-
-        setTimeout(() => {
-          btnRunAdjust.classList.remove('success');
-          btnRunAdjust.innerHTML = origHtml;
-          btnRunAdjust.disabled = false;
-        }, 2200);
-      }, 300);
-    });
-  }
-
-  // Header Navigation ⚡ AI Auto-Budget Quick Action Button
-  const btnHeaderAdjust = document.getElementById('btn-header-auto-adjust');
-  if (btnHeaderAdjust) {
-    btnHeaderAdjust.addEventListener('click', () => {
-      if (typeof window.openBudgetDrawer === 'function') window.openBudgetDrawer();
-      if (btnRunAdjust) {
-        btnRunAdjust.click();
-      } else {
-        const result = optimizeSceneToBudget(userTargetBudget, activeCurrency, currentBudgetStrategy);
-        showGlobalToast("⚡ AI Auto-Adjust Applied", result.summary);
-      }
-    });
-  }
+  document.getElementById('btn-run-ai-adjust').addEventListener('click', showBudgetPlans);
 
   // Dimension Sliders Real-time Handlers
   const sRadius = document.getElementById('slider-table-radius');
@@ -6485,7 +3324,7 @@ function setupBudgetEventListeners() {
   const sTCount = document.getElementById('slider-table-count');
   if (sTCount) {
     sTCount.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value);
+      const val = Math.min(parseInt(e.target.value), hallCapacity());
       sceneState.tables.count = val;
       ensureSpatialCoordinates(true);
       renderSceneFromState();
@@ -6568,13 +3407,13 @@ function setupBudgetEventListeners() {
   if (btnCopy) {
     btnCopy.addEventListener('click', () => {
       const costData = calculateSceneTotalCost(activeCurrency);
-      let quoteText = `========================================\nEVENT VENUE BUDGET QUOTE (${costData.currency})\n========================================\n`;
+      let quoteText = `========================================\n${designName.toUpperCase()}: ${allReal(costData) ? 'QUOTE' : 'ESTIMATE'} (${costData.currency})\n========================================\n`;
       costData.lineItems.forEach(item => {
-        quoteText += `${item.name} (${item.specs})\n  Qty: ${item.count} @ ${formatPrice(item.unitRateUSD, activeCurrency)} = ${formatPrice(item.subtotalUSD, activeCurrency)}\n`;
+        quoteText += `${item.name} (${item.specs})${sampleTag(item, costData)}\n  Qty: ${item.count} @ ${lineRate(item)} = ${formatPrice(item.subtotalUSD, activeCurrency)}\n`;
       });
-      quoteText += `========================================\nTOTAL ESTIMATED: ${formatPrice(costData.totalUSD, activeCurrency)}\n========================================\n`;
-      navigator.clipboard.writeText(quoteText);
-      alert("Itemized budget quote copied to clipboard!");
+      quoteText += `========================================\n${totalLabel(costData).toUpperCase()}: ${formatPrice(costData.totalUSD, activeCurrency)}\n========================================\n${rateNote(costData)}\n`;
+      navigator.clipboard.writeText(inLanguage(quoteText));
+      showGlobalToast('Quote copied', 'Paste it in a message or email.');
     });
   }
 
@@ -6582,7 +3421,7 @@ function setupBudgetEventListeners() {
   if (btnExport) {
     btnExport.addEventListener('click', () => {
       const costData = calculateSceneTotalCost(activeCurrency);
-      const blob = new Blob([JSON.stringify(costData, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify({ ...costData, note: rateNote(costData) }, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `event_budget_quote_${activeCurrency}.json`;
@@ -6607,47 +3446,27 @@ function updateHUDProgress(percent, msg) {
   document.getElementById('hud-status-sub').textContent = msg;
 }
 
+// Closest everyday name for a colour, for labels.
+function colorName(value) {
+  const named = {
+    Crimson: 0x721121, Emerald: 0x143622, Navy: 0x0e1f3d, 'Royal blue': 0x1e3a8a, Gold: 0xd4af37, Purple: 0x4a154b,
+    Black: 0x111317, Ivory: 0xfdfbf7, Silver: 0xc0c0c0, Blush: 0xe3c9c0, Pink: 0xe3b7b7, Rose: 0xb76e79, Red: 0x9b1c2c, Green: 0x4f7a52, Sage: 0xb9c4ae, Blue: 0x2f4b8c, Yellow: 0xe0b83c, Cream: 0xefe5d0, White: 0xf4f3ef,
+    Beige: 0xd8c9b0, Grey: 0x8b9094, Teal: 0x2f5b63, Saffron: 0xd97706, Brown: 0x6b4630, 'Dark brown': 0x4b2e20
+  };
+  const rgb = v => [v >> 16 & 255, v >> 8 & 255, v & 255];
+  const distance = v => rgb(v).reduce((sum, c, k) => sum + (c - rgb(value)[k]) ** 2, 0);
+  return Object.keys(named).reduce((a, b) => (distance(named[a]) <= distance(named[b]) ? a : b));
+}
+
+// Everything that depends on prices
 function updateUIStats() {
-  const { width, length, height } = sceneState.room;
-  document.getElementById('stat-dim').textContent = `${width}m × ${length}m × ${height}m`;
-
-  if (sceneState.archetype === "modern_office") {
-    document.getElementById('stat-tables-count').textContent = "6 Workstations";
-    document.getElementById('stat-chairs-count').textContent = "10 Ergonomic Chairs";
-    const curtainElem = document.getElementById('stat-curtain-color');
-    curtainElem.textContent = "Glass Wall";
-    curtainElem.style.color = "#38bdf8";
-    const clothElem = document.getElementById('stat-cloth-color');
-    clothElem.textContent = "Polished Oak";
-    clothElem.style.color = "#fbbf24";
-    document.getElementById('stat-ch-style').textContent = "CORNER FOUNTAIN";
-    document.getElementById('scene-specs-badge').textContent = "Modern Open-Plan Office Diorama";
-  } else {
-    document.getElementById('stat-tables-count').textContent = `${sceneState.tables.count} Tables`;
-    document.getElementById('stat-chairs-count').textContent = `${sceneState.tables.count * sceneState.chairs.countPerTable} Chairs`;
-    document.getElementById('scene-specs-badge').textContent = "Neoclassical Banquet Hall";
-
-    const curtainHex = sceneState.stage.curtainColor;
-    const curtainElem = document.getElementById('stat-curtain-color');
-    if (curtainHex === 0x143622) { curtainElem.textContent = "Emerald"; curtainElem.style.color = "#10b981"; }
-    else if (curtainHex === 0x0e1f3d) { curtainElem.textContent = "Navy Blue"; curtainElem.style.color = "#3b82f6"; }
-    else if (curtainHex === 0xd4af37) { curtainElem.textContent = "Gold"; curtainElem.style.color = "#fbbf24"; }
-    else if (curtainHex === 0x4a154b) { curtainElem.textContent = "Purple"; curtainElem.style.color = "#a855f7"; }
-    else { curtainElem.textContent = "Crimson"; curtainElem.style.color = "#f43f5e"; }
-
-    const clothHex = sceneState.tables.clothColor;
-    const clothElem = document.getElementById('stat-cloth-color');
-    if (clothHex === 0x111317) { clothElem.textContent = "Black Velvet"; clothElem.style.color = "#cbd5e1"; }
-    else if (clothHex === 0x721121) { clothElem.textContent = "Burgundy"; clothElem.style.color = "#f43f5e"; }
-    else if (clothHex === 0x0e1f3d) { clothElem.textContent = "Navy Blue"; clothElem.style.color = "#3b82f6"; }
-    else if (clothHex === 0x143622) { clothElem.textContent = "Emerald"; clothElem.style.color = "#10b981"; }
-    else { clothElem.textContent = "Ivory Silk"; clothElem.style.color = "#fdfbf7"; }
-
-    document.getElementById('stat-ch-style').textContent = sceneState.chandeliers.style.replace('_', ' ').toUpperCase();
-  }
-
-  // Update budget status and line items
   updateBudgetUI();
+}
+
+function openDrawer(id) {
+  if (_vpPickerOpen && id !== 'variant-picker-panel') vpClosePicker();
+  if (id && id !== 'add-drawer' && selectedId) selectItem(null);
+  document.querySelectorAll('.drawer').forEach(d => d.classList.toggle('hidden', d.id !== id));
 }
 
 function setupUIEventListeners() {
@@ -6659,6 +3478,11 @@ function setupUIEventListeners() {
     if (text) processConversationalPrompt(text);
   };
 
+  const fitInput = () => {
+    input.style.height = 'auto';
+    input.style.height = `${input.scrollHeight}px`;
+  };
+  input.addEventListener('input', fitInput);
   genBtn.addEventListener('click', triggerGen);
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -6667,139 +3491,62 @@ function setupUIEventListeners() {
     }
   });
 
-  // Quick Voice / Edit Chips
-  document.querySelectorAll('.chip').forEach(chip => {
-    chip.addEventListener('click', () => {
-      const editMsg = chip.dataset.edit;
-      if (editMsg) {
-        input.value = editMsg;
-        processConversationalPrompt(editMsg);
-      }
-    });
-  });
-
   // 🎨 AI Color Templates Modal Trigger
   const btnColorTpl = document.getElementById('btn-color-templates');
   if (btnColorTpl) btnColorTpl.addEventListener('click', openColorTemplatesModal);
-  const chipColorTpl = document.getElementById('chip-color-templates');
-  if (chipColorTpl) chipColorTpl.addEventListener('click', openColorTemplatesModal);
   const ctCloseBtn = document.getElementById('ct-close-btn');
   if (ctCloseBtn) ctCloseBtn.addEventListener('click', closeColorTemplatesModal);
   const ctBackdrop = document.getElementById('ct-modal-backdrop');
   if (ctBackdrop) ctBackdrop.addEventListener('click', closeColorTemplatesModal);
 
-  // Camera Presets
-  document.querySelectorAll('.preset-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      const cam = btn.dataset.cam;
-      const h = sceneState.room.height;
-      const l = sceneState.room.length;
-
-      if (cam === 'stage') {
-        const stgZ = (sceneState.stage && sceneState.stage.position && typeof sceneState.stage.position.z === 'number') ? sceneState.stage.position.z : -17.0;
-        camera.position.set(0, 2.2, stgZ + 7.5);
-        controls.target.set(0, 1.8, stgZ);
-      } else if (cam === 'diorama') {
-        camera.position.set(9.5, 7.2, 10.5);
-        controls.target.set(0, 1.2, 0);
-      } else if (cam === 'workstation') {
-        camera.position.set(-2.0, 2.2, 3.5);
-        controls.target.set(-2.0, 0.9, 1.2);
-      } else if (cam === 'meeting') {
-        camera.position.set(4.5, 2.5, -1.0);
-        controls.target.set(2.4, 0.8, -3.0);
-      } else if (cam === 'fountain') {
-        camera.position.set(-2.2, 1.8, -2.0);
-        controls.target.set(-3.8, 1.0, -3.2);
-      } else if (cam === 'walkthrough') {
-        camera.position.set(0, 2.2, l * 0.46);
-        controls.target.set(0, 2.0, -l * 0.35);
-      } else if (cam === 'overview') {
-        camera.position.set(0, h * 3.0, l * 0.9);
-        controls.target.set(0, 2.0, 0);
-      }
-      controls.update();
-    });
-  });
-
-  // Drawers Toggle
-  const customizer = document.getElementById('customizer-drawer');
-  const jsonDrawer = document.getElementById('json-drawer');
-  const budgetDrawer = document.getElementById('budget-drawer');
-  const trellisDrawer = document.getElementById('trellis-drawer');
-  const btnToggleBudget = document.getElementById('btn-toggle-budget');
-  const btnQuickBudget = document.getElementById('btn-quick-budget');
-  const btnCloseBudget = document.getElementById('btn-close-budget');
-
-  const openBudgetDrawer = () => {
-    budgetDrawer.classList.remove('hidden');
-    if (customizer) customizer.classList.add('hidden');
-    if (jsonDrawer) jsonDrawer.classList.add('hidden');
-    if (trellisDrawer) trellisDrawer.classList.add('hidden');
+  // Drawers: one open at a time
+  window.openBudgetDrawer = () => {
+    openDrawer('budget-drawer');
     updateBudgetUI();
     syncDimensionSlidersFromState();
   };
-  window.openBudgetDrawer = openBudgetDrawer;
-
-  if (btnToggleBudget) {
-    btnToggleBudget.addEventListener('click', () => {
-      if (budgetDrawer.classList.contains('hidden')) {
-        openBudgetDrawer();
-      } else {
-        budgetDrawer.classList.add('hidden');
-      }
+  document.getElementById('btn-quick-budget').addEventListener('click', () => {
+    if (document.getElementById('budget-drawer').classList.contains('hidden')) openBudgetDrawer();
+    else openDrawer(null);
+  });
+  [['btn-toggle-customizer', 'customizer-drawer'], ['btn-toggle-json', 'json-drawer'], ['btn-toggle-trellis', 'trellis-drawer']].forEach(([button, drawer]) => {
+    document.getElementById(button).addEventListener('click', () => {
+      const closed = document.getElementById(drawer).classList.contains('hidden');
+      openDrawer(closed ? drawer : null);
+      if (closed && drawer === 'customizer-drawer') fillStyleThumbs();
     });
-  }
+  });
+  ['btn-close-budget', 'btn-close-customizer', 'btn-close-json', 'btn-close-trellis'].forEach(id => {
+    document.getElementById(id).addEventListener('click', () => openDrawer(null));
+  });
 
-  if (btnQuickBudget) {
-    btnQuickBudget.addEventListener('click', openBudgetDrawer);
-  }
-
-  if (btnCloseBudget) {
-    btnCloseBudget.addEventListener('click', () => {
-      budgetDrawer.classList.add('hidden');
-    });
-  }
+  // View panel folds away; it starts folded on small screens
+  const sidebar = document.getElementById('sidebar');
+  const sidebarToggle = document.getElementById('btn-toggle-sidebar');
+  const foldSidebar = fold => {
+    sidebar.classList.toggle('collapsed', fold);
+    sidebarToggle.setAttribute('aria-expanded', String(!fold));
+  };
+  sidebarToggle.addEventListener('click', () => foldSidebar(!sidebar.classList.contains('collapsed')));
+  foldSidebar(window.innerWidth < 900);
 
   setupBudgetEventListeners();
-
-  document.getElementById('btn-toggle-customizer').addEventListener('click', () => {
-    customizer.classList.toggle('hidden');
-    jsonDrawer.classList.add('hidden');
-    if (budgetDrawer) budgetDrawer.classList.add('hidden');
-    if (trellisDrawer) trellisDrawer.classList.add('hidden');
-  });
-  document.getElementById('btn-close-customizer').addEventListener('click', () => {
-    customizer.classList.add('hidden');
-  });
-
-  document.getElementById('btn-toggle-json').addEventListener('click', () => {
-    jsonDrawer.classList.toggle('hidden');
-    customizer.classList.add('hidden');
-    if (budgetDrawer) budgetDrawer.classList.add('hidden');
-    if (trellisDrawer) trellisDrawer.classList.add('hidden');
-  });
-  document.getElementById('btn-close-json').addEventListener('click', () => {
-    jsonDrawer.classList.add('hidden');
-  });
 
   // Apply JSON Changes
   document.getElementById('btn-apply-json').addEventListener('click', () => {
     try {
-      const parsed = JSON.parse(document.getElementById('json-editor-area').value);
-      sceneState = parsed;
-      renderSceneFromState();
-      updateUIStats();
+      const next = cleanState(JSON.parse(document.getElementById('json-editor-area').value));
+      if (next.roomType !== sceneState.roomType) openDesign({ name: designName, state: next });
+      else { sceneState = next; refreshScene(); applyLightingTheme(next.lighting.theme); }
+      showGlobalToast('Applied', 'Anything missing or out of range was set to a safe value.');
     } catch (err) {
-      alert("Invalid JSON format: " + err.message);
+      showGlobalToast('Not applied', err.message);
     }
   });
 
   document.getElementById('btn-copy-json').addEventListener('click', () => {
     navigator.clipboard.writeText(document.getElementById('json-editor-area').value);
-    alert("Scene Graph JSON copied to clipboard!");
+    showGlobalToast('Copied', 'The scene data is on the clipboard.');
   });
 
   // Curtains Palette
@@ -6844,7 +3591,7 @@ function setupUIEventListeners() {
     dot.addEventListener('click', () => {
       document.querySelectorAll('[data-cushion]').forEach(d => d.classList.remove('active'));
       dot.classList.add('active');
-      sceneState.chairs.cushionColor = parseInt(dot.dataset.cushion.replace('#', '0x'));
+      setCushion(parseInt(dot.dataset.cushion.replace('#', '0x')));
       renderSceneFromState();
       updateUIStats();
     });
@@ -6859,18 +3606,6 @@ function setupUIEventListeners() {
     });
   });
 
-  // Toggles
-  document.getElementById('toggle-ceiling').addEventListener('change', (e) => {
-    if (ceilingGroup) ceilingGroup.visible = e.target.checked;
-  });
-  document.getElementById('toggle-walls').addEventListener('change', (e) => {
-    if (wallsGroup) wallsGroup.visible = e.target.checked;
-    if (windowsGroup) windowsGroup.visible = e.target.checked;
-  });
-  document.getElementById('toggle-grid').addEventListener('change', (e) => {
-    if (gridHelper) gridHelper.visible = e.target.checked;
-  });
-
   // Export GLB
   document.getElementById('btn-export-glb').addEventListener('click', exportSceneToGLB);
 
@@ -6878,45 +3613,44 @@ function setupUIEventListeners() {
   setupTrellisUI();
 }
 
+// [ambient colour, strength, sun colour, strength, background in the hall, background around a plain room]
+const LIGHTING = {
+  evening: [0xffecd2, 0.35, 0xfff0d8, 1.1, 0x0a0d14, 0x8d8a84],
+  daylight: [0xffffff, 0.55, 0xffffff, 1.3, 0x181f2a, 0xc7d2d1],
+  royal: [0x6b4a55, 0.55, 0xffe2b0, 0.8, 0x0e060c, 0x4a3a40],
+  cyber: [0x3a4668, 0.6, 0xb8c8ff, 0.35, 0x05040a, 0x1b2130]
+};
+
 function applyLightingTheme(theme) {
+  if (!LIGHTING[theme]) theme = 'evening';
   sceneState.lighting.theme = theme;
-  switch (theme) {
-    case 'evening':
-      ambientLight.color.setHex(0xffecd2); ambientLight.intensity = 0.7;
-      dirLight.color.setHex(0xfff8ee); scene.background.setHex(0x0a0d14);
-      break;
-    case 'daylight':
-      ambientLight.color.setHex(0xffffff); ambientLight.intensity = 1.0;
-      dirLight.color.setHex(0xffffff); scene.background.setHex(0x181f2a);
-      break;
-    case 'royal':
-      ambientLight.color.setHex(0x8b1e3f); ambientLight.intensity = 0.55;
-      dirLight.color.setHex(0xffd700); scene.background.setHex(0x0e060c);
-      break;
-    case 'cyber':
-      ambientLight.color.setHex(0x2b0938); ambientLight.intensity = 0.85;
-      dirLight.color.setHex(0x00d2ff); scene.background.setHex(0x05040a);
-      break;
-  }
+  const [ambient, ambientPower, sun, sunPower, hall, plain] = LIGHTING[theme];
+  ambientLight.color.setHex(ambient);
+  ambientLight.intensity = ambientPower * (isHall() ? 1 : 1.35);
+  dirLight.color.setHex(sun);
+  dirLight.intensity = sunPower;
+  scene.background.setHex(isHall() ? hall : plain).convertSRGBToLinear();
+  scene.fog.color.copy(scene.background);
+  finalizeMaterials();
+  syncControls();
+  invalidate();
+  changed();
 }
 
 function exportSceneToGLB() {
   const exporter = new THREE.GLTFExporter();
   const exportGroup = new THREE.Group();
 
-  active3DObjects.forEach(obj => exportGroup.add(obj.clone()));
-  if (ceilingGroup) exportGroup.add(ceilingGroup.clone());
-  if (wallsGroup) exportGroup.add(wallsGroup.clone());
-  if (windowsGroup) exportGroup.add(windowsGroup.clone());
+  cutInnerWalls(false); // the file gets them at full height
+  _parts.forEach((p, name) => { if (name !== 'grid') exportGroup.add(p.group.clone()); });
+  cutInnerWalls();
+  exportGroup.add(itemsGroup.clone());
+  Surfaces.forExport(exportGroup);
 
   exporter.parse(
     exportGroup,
     function (gltf) {
-      const blob = new Blob([gltf], { type: 'model/gltf-binary' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `3d_${sceneState.archetype}_model.glb`;
-      link.click();
+      download(new Blob([gltf], { type: 'model/gltf-binary' }), fileName('glb'));
     },
     { binary: true }
   );
@@ -6928,26 +3662,6 @@ function exportSceneToGLB() {
 let currentTrellisTarget = 'chair';
 
 function setupTrellisUI() {
-  const trellisDrawer = document.getElementById('trellis-drawer');
-  const customizer = document.getElementById('customizer-drawer');
-  const jsonDrawer = document.getElementById('json-drawer');
-  const btnToggleTrellis = document.getElementById('btn-toggle-trellis');
-  const btnCloseTrellis = document.getElementById('btn-close-trellis');
-
-  if (btnToggleTrellis) {
-    btnToggleTrellis.addEventListener('click', () => {
-      trellisDrawer.classList.toggle('hidden');
-      if (customizer) customizer.classList.add('hidden');
-      if (jsonDrawer) jsonDrawer.classList.add('hidden');
-    });
-  }
-
-  if (btnCloseTrellis) {
-    btnCloseTrellis.addEventListener('click', () => {
-      trellisDrawer.classList.add('hidden');
-    });
-  }
-
   document.querySelectorAll('.target-card').forEach(card => {
     card.addEventListener('click', () => {
       document.querySelectorAll('.target-card').forEach(c => c.classList.remove('active'));
@@ -6978,15 +3692,11 @@ function setupTrellisUI() {
       const data = await res.json();
       if (groqBadge) {
         if (data.groq_configured) {
-          groqBadge.textContent = "Llama-3.3-70B Active";
-          groqBadge.style.background = "rgba(52, 211, 153, 0.2)";
-          groqBadge.style.color = "#34d399";
-          groqBadge.style.borderColor = "rgba(52, 211, 153, 0.4)";
+          groqBadge.textContent = "Connected";
+          groqBadge.classList.add('on');
         } else {
-          groqBadge.textContent = "Heuristic Active";
-          groqBadge.style.background = "rgba(251, 191, 36, 0.2)";
-          groqBadge.style.color = "#fbbf24";
-          groqBadge.style.borderColor = "rgba(251, 191, 36, 0.4)";
+          groqBadge.textContent = "Not set";
+          groqBadge.classList.remove('on');
         }
       }
     } catch (e) {
@@ -6999,7 +3709,7 @@ function setupTrellisUI() {
     btnSaveGroqKey.addEventListener('click', async () => {
       const keyVal = groqKeyInput.value.trim();
       if (!keyVal) {
-        alert("Please enter a valid Groq API Key (gsk_...)");
+        showGlobalToast('AI model', 'Please enter a valid Groq API Key (gsk_...)');
         return;
       }
       btnSaveGroqKey.disabled = true;
@@ -7015,15 +3725,15 @@ function setupTrellisUI() {
           groqKeyInput.value = '';
           groqKeyInput.placeholder = "Key saved (Active)";
           checkGroqStatus();
-          alert("Groq API Key saved successfully! Llama-3.3-70B is now active.");
+          showGlobalToast('AI model', 'Key saved. Prompts are now read by the language model.');
         } else {
-          alert("Error saving key: " + d.message);
+          showGlobalToast('Key not saved', d.message);
         }
       } catch (err) {
-        alert("Network error: " + err.message);
+        showGlobalToast('Key not saved', err.message);
       } finally {
         btnSaveGroqKey.disabled = false;
-        btnSaveGroqKey.textContent = "Save Key";
+        btnSaveGroqKey.textContent = "Save";
       }
     });
   }
@@ -7045,12 +3755,12 @@ function setupTrellisUI() {
       const input = document.getElementById('trellis-prompt-input');
       const promptText = (input ? input.value : '').trim();
       if (!promptText) {
-        alert("Please enter a description for the 3D model first.");
+        showGlobalToast('AI model', 'Please enter a description for the 3D model first.');
         return;
       }
 
       btnDeconstruct.disabled = true;
-      btnDeconstruct.innerHTML = "<span>⏳ Extracting...</span>";
+      btnDeconstruct.innerHTML = "<span>Extracting...</span>";
 
       try {
         const res = await fetch('/api/extract-prompt', {
@@ -7086,7 +3796,7 @@ function setupTrellisUI() {
         console.error("Deconstruct error:", err);
       } finally {
         btnDeconstruct.disabled = false;
-        btnDeconstruct.innerHTML = "<span>✨ Deconstruct to Nodes</span>";
+        btnDeconstruct.innerHTML = "<span>Improve my description</span>";
       }
     });
   }
@@ -7106,7 +3816,7 @@ function setupTrellisUI() {
       const input = document.getElementById('trellis-prompt-input');
       const promptText = (input ? input.value : '').trim();
       if (!promptText) {
-        alert("Please enter a description for the 3D model.");
+        showGlobalToast('AI model', 'Please enter a description for the 3D model.');
         return;
       }
 
@@ -7115,8 +3825,8 @@ function setupTrellisUI() {
       const statusDesc = document.getElementById('trellis-status-desc');
 
       if (statusBox) statusBox.classList.remove('hidden');
-      if (statusTitle) statusTitle.textContent = "Deconstructing Nodes & Connecting GPU...";
-      if (statusDesc) statusDesc.textContent = "Synthesizing prompt nodes & generating 3D Neural Gaussians";
+      if (statusTitle) statusTitle.textContent = "Contacting the model server";
+      if (statusDesc) statusDesc.textContent = "This can take a few minutes";
       btnRun.disabled = true;
 
       try {
@@ -7125,30 +3835,29 @@ function setupTrellisUI() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             prompt: promptText,
-            asset_type: currentTrellisTarget,
-            use_groq_enhancer: true
+            asset_type: currentTrellisTarget
           })
         });
 
         const data = await resp.json();
 
         if (data.status === "success" && data.glb_url) {
-          if (statusTitle) statusTitle.textContent = "Loading 3D Mesh into Scene...";
-          normalizeAndLoadGLB(data.glb_url, currentTrellisTarget, promptText);
+          if (statusTitle) statusTitle.textContent = "Adding it to the room";
+          useGeneratedModel(data.glb_url, currentTrellisTarget, promptText);
           setTimeout(() => {
             if (statusBox) statusBox.classList.add('hidden');
             btnRun.disabled = false;
           }, 1500);
         } else {
-          if (statusTitle) statusTitle.textContent = "AI Queue Status";
-          if (statusDesc) statusDesc.textContent = data.message || "Generating in background queue...";
+          if (statusTitle) statusTitle.textContent = "No model was made";
+          if (statusDesc) statusDesc.textContent = data.message || "The model server did not finish. Try again later.";
           setTimeout(() => {
             if (statusBox) statusBox.classList.add('hidden');
             btnRun.disabled = false;
           }, 3000);
         }
       } catch (err) {
-        if (statusTitle) statusTitle.textContent = "Server Notice";
+        if (statusTitle) statusTitle.textContent = "The server did not answer";
         if (statusDesc) statusDesc.textContent = err.message;
         setTimeout(() => {
           if (statusBox) statusBox.classList.add('hidden');
@@ -7160,6 +3869,7 @@ function setupTrellisUI() {
 
   const dropzone = document.getElementById('glb-dropzone');
   const fileInput = document.getElementById('file-input-glb');
+  document.getElementById('btn-browse-glb').addEventListener('click', () => fileInput.click());
 
   if (fileInput) {
     fileInput.addEventListener('change', (e) => {
@@ -7171,14 +3881,14 @@ function setupTrellisUI() {
   if (dropzone) {
     dropzone.addEventListener('dragover', (e) => {
       e.preventDefault();
-      dropzone.style.borderColor = '#818cf8';
+      dropzone.classList.add('dragover');
     });
     dropzone.addEventListener('dragleave', () => {
-      dropzone.style.borderColor = 'rgba(255,255,255,0.1)';
+      dropzone.classList.remove('dragover');
     });
     dropzone.addEventListener('drop', (e) => {
       e.preventDefault();
-      dropzone.style.borderColor = 'rgba(255,255,255,0.1)';
+      dropzone.classList.remove('dragover');
       const file = e.dataTransfer.files[0];
       if (file && file.name.match(/\.(glb|gltf)$/i)) {
         handleGLBFile(file);
@@ -7187,90 +3897,70 @@ function setupTrellisUI() {
   }
 }
 
-function handleGLBFile(file) {
-  const reader = new FileReader();
-  reader.onload = function(e) {
-    const contents = e.target.result;
-    gltfLoader.parse(contents, '', (gltf) => {
-      applyProcessedGLFModel(gltf.scene, currentTrellisTarget, file.name);
-    }, (err) => {
-      alert("Error parsing GLB: " + err.message);
-    });
-  };
-  reader.readAsArrayBuffer(file);
+// The user's own file becomes one item in the room, never a silent replacement
+async function handleGLBFile(file) {
+  if (file.size > 40e6) { showGlobalToast('File too big', 'Use a .glb under 40 MB.'); return; }
+  try {
+    const name = file.name.replace(/\.(glb|gltf)$/i, '').slice(0, 60);
+    const asset = await Assets.add(await file.arrayBuffer(), [1.2, 1.6]);
+    const it = findSpot({ id: newId(), t: 'file', asset, name, x: 0, z: 0, r: 0 });
+    sceneState.items.push(it);
+    itemsChanged();
+    selectItem(it.id);
+  } catch (err) {
+    showGlobalToast('Could not read that file', 'It does not look like a valid .glb model.');
+  }
 }
 
-function normalizeAndLoadGLB(url, assetType, displayName) {
-  gltfLoader.load(
-    url,
-    (gltf) => {
-      applyProcessedGLFModel(gltf.scene, assetType, displayName);
-    },
-    undefined,
-    (err) => {
-      console.error("Error loading GLB from url:", err);
-    }
-  );
-}
-
-function applyProcessedGLFModel(model, assetType, displayName) {
-  const bbox = new THREE.Box3().setFromObject(model);
-  const size = bbox.getSize(new THREE.Vector3());
-  const center = bbox.getCenter(new THREE.Vector3());
-
-  let targetH = 0.95, targetW = 0.5;
-  if (assetType === 'table') { targetH = 0.78; targetW = 1.8; }
-  else if (assetType === 'chandelier') { targetH = 2.2; targetW = 2.0; }
-  else if (assetType === 'stage_decor') { targetH = 3.5; targetW = 3.0; }
-
-  const maxDim = Math.max(size.x / targetW, size.y / targetH, size.z / targetW);
-  const scale = 1 / (maxDim > 0 ? maxDim : 1);
-  model.scale.set(scale, scale, scale);
-
-  model.position.x = -center.x * scale;
-  model.position.z = -center.z * scale;
-  model.position.y = -bbox.min.y * scale;
-
-  const wrapper = new THREE.Group();
-  wrapper.add(model);
-
-  model.traverse((child) => {
-    if (child.isMesh) {
-      child.castShadow = true;
-      child.receiveShadow = true;
-    }
-  });
-
-  sceneState.customModels[assetType] = wrapper;
-  renderSceneFromState();
-  updateUIStats();
-
-  const list = document.getElementById('active-custom-models-list');
-  if (list) {
-    const item = document.createElement('div');
-    item.className = 'model-badge';
-    item.innerHTML = `<span><strong>${assetType.toUpperCase()}</strong>: ${displayName}</span><span class="badge-tag">INSTANCED</span>`;
-    list.prepend(item);
-  }
-
-  const toast = document.getElementById('ai-action-toast');
-  const toastMsg = document.getElementById('toast-message');
-  if (toast && toastMsg) {
-    toastMsg.textContent = `⚡ 3D Model applied: Instanced ${assetType} across scene!`;
-    toast.classList.remove('hidden');
-    setTimeout(() => toast.classList.add('hidden'), 3500);
-  }
+// A generated model takes the place of every chair, table or chandelier
+async function useGeneratedModel(url, kind, name) {
+  const size = { table: [1.8, 0.78], chandelier: [2, 2.2], stage_decor: [3, 3.5] }[kind] || [0.5, 0.95];
+  const bytes = await (await fetch(url)).arrayBuffer();
+  const asset = await Assets.add(bytes, size);
+  if (!isHall() || kind === 'stage_decor') sceneState.items.push(findSpot({ id: newId(), t: 'file', asset, name: name.slice(0, 60), x: 0, z: 0, r: 0 }));
+  else sceneState.customModels[kind] = asset;
+  refreshScene();
+  showGlobalToast('Model added', name.slice(0, 80));
 }
 
 function onWindowResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  invalidate();
+}
+
+// Draw only when something changed; a still scene uses no battery
+let _dirtyFrames = 3;
+function invalidate() { _dirtyFrames = 2; }
+let _lowDetail = false, _slowFrames = 0, _lastDraw = 0, _lastTick = 0;
+const fullPixelRatio = () => Math.min(window.devicePixelRatio, 1.5);
+function setDetail(low) {
+  _lowDetail = low;
+  _slowFrames = 0;
+  renderer.setPixelRatio(fullPixelRatio() * (low ? 0.6 : 1));
 }
 
 function animate() {
   requestAnimationFrame(animate);
-  controls.update();
+  if (controls.update()) _dirtyFrames = Math.max(_dirtyFrames, 1);
+  const now = performance.now(), seconds = Math.min(0.1, (now - _lastTick) / 1000);
+  _lastTick = now;
+  Hooks.frame.forEach(fn => { if (fn(seconds)) _dirtyFrames = Math.max(_dirtyFrames, 1); });
+  if (_dirtyFrames <= 0) {
+    if (_lowDetail && now - _lastDraw > 180) { setDetail(false); invalidate(); }
+    return;
+  }
+  _dirtyFrames--;
+  // Drawing cost is mostly pixels. If a slow computer cannot keep up during a long
+  // movement, draw fewer of them until the movement stops.
+  const gap = now - _lastDraw;
+  _slowFrames = gap > 33 && gap < 180 ? _slowFrames + 1 : 0;
+  _lastDraw = now;
+  if (!_lowDetail && _slowFrames > 3) setDetail(true);
+  const home = Home.view(); // a whole home on screen, see home.js
+  if (home) { renderer.render(home.scene, home.camera); return; }
+  hideNearSide();
   renderer.render(scene, camera);
 }
 
@@ -7284,14 +3974,16 @@ function init() {
   camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 250);
   camera.position.set(0, 2.2, sceneState.room.length * 0.46);
 
-  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(fullPixelRatio());
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.25;
+  renderer.toneMappingExposure = 0.55;
   renderer.outputEncoding = THREE.sRGBEncoding;
+  // The scene only changes when it is re-rendered from state, so shadows do too.
+  renderer.shadowMap.autoUpdate = false;
   container.appendChild(renderer.domElement);
 
   controls = new THREE.OrbitControls(camera, renderer.domElement);
@@ -7305,28 +3997,19 @@ function init() {
   gltfLoader = new THREE.GLTFLoader();
 
   setupSceneLighting();
-  generateProceduralPBRTextures();
+  setupLamps();
+  scene.environment = buildEnvironment(renderer);
   loadItemDatabase();
   setupUIEventListeners();
   setupVariantPickerUI();
   setupRaycasterClickDetection();
   window.addEventListener('resize', onWindowResize);
 
-  renderSceneFromState();
-  updateUIStats();
-  renderAISuggestions(getDefaultAISuggestions());
-
-  window.scene = scene;
-  window.camera = camera;
-  window.active3DObjects = active3DObjects;
-  window.sceneState = sceneState;
-  window.vpOpenPicker = vpOpenPicker;
-  window.vpClosePicker = vpClosePicker;
-  window.openColorTemplatesModal = openColorTemplatesModal;
-  window.closeColorTemplatesModal = closeColorTemplatesModal;
-  window.applyColorTemplate = applyColorTemplate;
-  window.calculateAestheticHarmonyScore = calculateAestheticHarmonyScore;
-  window.AI_COLOR_TEMPLATES = AI_COLOR_TEMPLATES;
+  setupStudio();
+  Hooks.setup.forEach(fn => fn());
+  controls.addEventListener('end', changed);
+  controls.addEventListener('change', invalidate); // zooming with the wheel fires no 'end' in time // remember where the camera was left
+  startDesigns();
 
   animate();
 }

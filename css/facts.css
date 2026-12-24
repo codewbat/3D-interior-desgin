@@ -1,0 +1,7 @@
+/* The room summary: values that can be typed over */
+.scene-facts { align-items: center; gap: 4px 10px; }
+.scene-facts dd { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
+.fact-field { width: 52px; min-height: 30px; padding: 2px 6px; font-size: 14px; text-align: right; appearance: textfield; -moz-appearance: textfield; }
+.fact-field::-webkit-inner-spin-button, .fact-field::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.fact-link { min-height: 30px; padding: 2px 6px; border: 0; background: none; font: inherit; color: var(--accent, #0c5a63); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (max-width: 768px) { .fact-field, .fact-link { min-height: 40px; font-size: 16px; } .fact-field { width: 62px; } }

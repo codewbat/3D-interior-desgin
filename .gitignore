@@ -10,3 +10,4 @@ shap_e_model_cache/
 node_modules/
 .venv/
 venv/
+data/

@@ -1,0 +1,56 @@
+/* A whole home on screen. The room editor is only made invisible, so it comes back as it was */
+body.at-home > :not(#canvas-container, .home-ui, .ai-global-toast, dialog, #print-sheet) { visibility: hidden !important; }
+
+.home-ui { position: fixed; inset: 0; z-index: 110; }
+.home-layer { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: 0; }
+.home-tag { position: absolute; transform: translate(-50%, -50%); padding: 5px 12px; border-radius: 16px; background: var(--ink); color: #fff; font-size: 14.5px; font-weight: 500; white-space: nowrap; pointer-events: none; }
+
+.home-bar { position: absolute; top: var(--gap); left: var(--gap); display: flex; gap: 14px; padding: 6px; }
+.home-views { display: flex; gap: 4px; }
+/* Like .preset-btn, whose marks belong to the camera buttons of the room editor */
+.home-chip { min-height: 38px; padding: 0 13px; border-radius: var(--radius-small); background: var(--surface-sunk); font-size: 14px; white-space: nowrap; }
+.home-chip:hover { background: var(--accent-tint); }
+.home-chip.active { background: var(--accent); color: #fff; font-weight: 500; }
+
+.home-panel { position: absolute; top: var(--gap); right: var(--gap); bottom: var(--gap); width: 340px; display: flex; flex-direction: column; overflow: hidden; outline: 0; }
+.home-head { display: flex; align-items: center; gap: 4px; padding: 10px 12px 8px; flex: none; }
+.home-head .design-name { flex: 1; min-width: 0; width: auto; padding: 4px 6px; font-size: 19px; }
+.home-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 4px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
+.home-body .scene-facts dd { font-weight: 500; font-variant-numeric: tabular-nums; }
+.home-rooms { display: flex; flex-direction: column; margin: -6px -10px 0; }
+.home-room { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-small); }
+.home-room.active { background: var(--accent-tint); }
+.home-room .btn { background: var(--surface); flex: none; }
+.home-room-main { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.home-room-main strong { font-weight: 600; overflow-wrap: anywhere; }
+.home-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.home-actions .btn { padding: 0 8px; font-size: 14px; }
+.home-actions .btn:nth-child(n + 3) { grid-column: 1 / -1; }
+.home-fold { display: none; }
+
+.home-json > .note { padding: 0 18px 10px; }
+.home-data { flex: 1; min-height: 0; overflow: auto; margin: 0 18px; padding: 12px 14px; border-radius: var(--radius-small); background: var(--surface-sunk); font: 13px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.home-json-foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px 16px; flex: none; }
+.home-json-foot .note { margin-right: auto; }
+
+.home-back { flex: none; max-width: 190px; padding: 0 12px 0 9px; }
+.home-back span { overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 1240px) { .home-back { max-width: 150px; } }
+/* Phone: the panel is a sheet at the bottom that folds down to its name */
+@media (max-width: 768px) {
+  .home-bar { right: var(--gap); flex-wrap: wrap; gap: 6px; }
+  .home-views { flex: 1 1 auto; }
+  .home-chip { flex: 1; min-height: 42px; padding: 0 8px; }
+  .home-panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 46vh; border-radius: var(--radius) var(--radius) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .home-panel.shut { height: auto; }
+  .home-panel.shut .home-body { display: none; }
+  .home-fold { display: grid; width: 44px; height: 44px; }
+  .home-fold .i { transition: transform .2s; }
+  .home-panel.shut .home-fold .i { transform: rotate(180deg); }
+  .home-head .btn { min-height: 44px; }
+  .home-room .btn, .home-actions .btn, .home-json-foot .btn { min-height: 44px; }
+  .home-back { max-width: none; width: 42px; min-height: 42px; padding: 0; }
+  .home-back span { display: none; }
+}
+@media print { .home-ui { display: none; } }

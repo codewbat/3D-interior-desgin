@@ -1,0 +1,150 @@
+/* ------------------------------------------------- home from a plan: check screen */
+.plan-modal { --door: #d9730d; --glass: #1f76c2; width: calc(100vw - 16px); max-width: none; height: calc(100vh - 16px); height: calc(100dvh - 16px); max-height: none; margin: auto; border: 0; border-radius: var(--radius); box-shadow: var(--shadow); color: var(--ink); overflow: hidden; }
+.plan-modal[open] { display: flex; flex-direction: column; }
+.plan-modal::backdrop { background: rgba(10, 24, 28, .55); }
+.plan-modal .drawer-header .btn { min-height: 36px; }
+.plan-modal select { font: inherit; color: inherit; }
+.plan-modal .btn-primary:disabled { opacity: .45; }
+.plan-row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Choosing a file */
+.plan-file { flex: 1; min-height: 0; overflow-y: auto; display: flex; padding: 10px 18px 26px; }
+.plan-file-in { width: min(760px, 100%); margin: auto; display: flex; flex-direction: column; gap: 18px; }
+.plan-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 56px 20px; text-align: center; border: 1.5px dashed #a9b9bc; border-radius: var(--radius); background: var(--surface-sunk); }
+.plan-drop.over { border-color: var(--accent); background: var(--accent-tint); }
+.plan-drop > .i { width: 52px; height: 52px; margin-bottom: 6px; color: var(--accent); stroke-width: 1.2; }
+.plan-drop strong { font-size: 20px; font-weight: 600; }
+.plan-pick { min-height: 44px; margin-top: 14px; padding: 0 26px; }
+.plan-private { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 14px; }
+.plan-private .i { width: 17px; height: 17px; }
+.plan-wait { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 70px 20px; font-size: 17px; }
+.plan-wait .status-spinner { width: 34px; height: 34px; border-color: var(--accent-tint); border-top-color: var(--accent); }
+.plan-pagebox { display: flex; flex-direction: column; gap: 14px; }
+.plan-pagebox .section-title { font-size: 19px; }
+.plan-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.plan-page { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: var(--surface-sunk); font-size: 14px; }
+.plan-page:hover { background: var(--accent-tint); }
+.plan-page.active { background: var(--accent-tint); box-shadow: inset 0 0 0 2px var(--accent); font-weight: 600; }
+.plan-thumb { display: grid; place-items: center; height: 128px; color: var(--ink-soft); }
+.plan-thumb canvas { max-width: 100%; max-height: 128px; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); }
+
+.plan-wait progress { width: min(260px, 80%); height: 8px; accent-color: var(--accent); }
+.plan-wait .btn { min-height: 44px; padding: 0 24px; }
+
+/* Checking what was read */
+.plan-check { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 18px; padding: 2px 18px 18px; }
+.plan-view { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.plan-tools { display: flex; flex: none; gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface-sunk); overflow-x: auto; scrollbar-width: none; }
+.plan-tools::-webkit-scrollbar { display: none; }
+.plan-tool { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 0 12px; border-radius: var(--radius-small); font-size: 14.5px; white-space: nowrap; }
+.plan-tool:hover { background: var(--accent-tint); }
+.plan-tool.active { background: var(--accent); color: #fff; font-weight: 500; }
+.plan-tool:focus-visible, .plan-page:focus-visible { outline-offset: -2px; }
+.plan-frame { position: relative; flex: 1; min-height: 0; border-radius: 12px; overflow: hidden; background: var(--surface-sunk); }
+.plan-stage { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.plan-stage:active { cursor: grabbing; }
+.plan-stage.over { cursor: pointer; }
+.plan-stage:is([data-tool=wall], [data-tool=line], [data-tool=measure]) { cursor: crosshair; }
+.plan-stage:focus-visible { outline-offset: -3px; box-shadow: none; border-radius: 12px; }
+.plan-stage > svg { display: block; width: 100%; height: 100%; }
+.plan-hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 5px 14px; border-radius: 16px; background: rgba(23, 36, 42, .86); color: #fff; font-size: 13.5px; text-align: center; pointer-events: none; }
+.plan-zoom { position: absolute; right: 10px; top: 54px; display: flex; flex-direction: column; padding: 2px; border-radius: 20px; }
+.plan-bar { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 20px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 8px 10px; }
+.plan-bar-name { padding: 0 6px; line-height: 1.25; }
+.plan-bar-name strong { display: block; }
+.plan-kinds { margin: 0; }
+.plan-kinds .b-tab-btn2 { min-height: 32px; }
+.plan-width { display: flex; align-items: center; gap: 7px; }
+.plan-width .field { width: 74px; padding: 6px 8px; }
+.plan-measure { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.plan-measure .field { width: 92px; padding: 7px 10px; }
+.plan-measure select.field { width: 66px; }
+
+/* The drawing. Lines keep their thickness at every zoom. */
+.plan-stage :is(path, rect, circle) { vector-effect: non-scaling-stroke; }
+.plan-picture { opacity: .42; }
+.plan-wall { fill: var(--ink); fill-opacity: .88; }
+.plan-door { fill: var(--door); fill-opacity: .9; }
+.plan-leaf { fill: var(--door); fill-opacity: .08; stroke: var(--door); stroke-width: 1.6; }
+.plan-window { fill: #dcecf9; stroke: var(--glass); stroke-width: 1.8; }
+.plan-glass { stroke: var(--glass); stroke-width: 1.2; }
+.plan-open { stroke: var(--ink-soft); stroke-width: 2.4; stroke-dasharray: 7 5; }
+.plan-lit { fill: var(--accent); fill-opacity: .15; }
+.plan-unlit { fill: var(--surface-sunk); fill-opacity: .75; }
+.plan-chosen { fill: none; stroke: var(--accent); stroke-width: 2.6; rx: 2; }
+.plan-ghost { fill: var(--accent); fill-opacity: .28; stroke: var(--accent); stroke-width: 1.5; }
+.plan-ask { fill: #fff; stroke: var(--warn); stroke-width: 2; }
+.plan-ask-text { fill: var(--warn); font-weight: 700; text-anchor: middle; }
+.plan-new { fill: var(--accent); fill-opacity: .55; }
+.plan-new.measure, .plan-new.line { fill-opacity: .9; }
+.plan-tick { stroke: var(--accent); stroke-width: 2.4; }
+.plan-name, .plan-size { text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: .3em; stroke-linejoin: round; fill: var(--ink); }
+.plan-tag { fill: #fff; fill-opacity: .82; }
+.plan-name { font-weight: 700; }
+.plan-size { font-weight: 500; }
+
+/* The list beside it */
+.plan-side { display: flex; flex-direction: column; min-height: 0; }
+.plan-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; display: flex; flex-direction: column; gap: 20px; padding: 3px 8px 14px 3px; }
+.plan-scroll > * { flex: none; }
+.plan-warnings { display: flex; flex-direction: column; gap: 8px; }
+.plan-warnings:empty { display: none; }
+.plan-warning { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 14px; border-radius: 10px; background: var(--bad-tint); color: var(--bad); font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.plan-warning.soft, .plan-asks { background: #fdf3e1; color: #7a4800; }
+.plan-asks { min-height: 34px; padding: 0 14px; border-radius: 17px; font-size: 14px; font-weight: 500; }
+.plan-asks:hover { background: #fae6c4; }
+.plan-warning .btn { flex: none; min-height: 34px; background: var(--surface); color: var(--ink); }
+.plan-rooms { display: flex; flex-direction: column; gap: 8px; }
+.plan-room { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.plan-room.active { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-tint); }
+.plan-room-top { display: grid; grid-template-columns: minmax(0, 1fr) 128px; gap: 8px; }
+.plan-room .field { min-width: 0; padding: 7px 9px; }
+.plan-room input.field { font-weight: 600; }
+.plan-room select.field { padding: 7px 5px; font-size: 14px; }
+.plan-room > .note { font-size: 14px; font-variant-numeric: tabular-nums; }
+.plan-guess { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 10px; border-radius: 8px; background: #fdf3e1; color: #7a4800; font-size: 14px; }
+.plan-guess .btn { min-height: 32px; padding: 0 12px; background: var(--surface); color: var(--ink); }
+.plan-split { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.plan-split .btn { min-height: 34px; background: var(--surface); }
+.plan-part { border-top: 1px solid var(--line); }
+.plan-part summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; cursor: pointer; list-style: none; }
+.plan-part summary::-webkit-details-marker { display: none; }
+.plan-part summary .i { margin-left: auto; color: var(--ink-soft); transition: transform .15s; }
+.plan-part[open] summary .i { transform: rotate(180deg); }
+.plan-part .item-row-main { flex-direction: row; justify-content: space-between; align-items: baseline; gap: 10px; min-height: 36px; }
+.plan-part + .plan-part { margin-top: -20px; }
+.plan-end { display: flex; flex-direction: column; gap: 10px; padding: 14px 8px 0 3px; border-top: 1px solid var(--line); }
+.plan-end:has(> label[hidden]) { border-top: 0; }
+
+/* Phone: the picture on top, everything else under it, the button always in reach */
+@media (max-width: 900px) {
+  .plan-modal { width: 100vw; height: 100vh; height: 100dvh; max-width: 100vw; border-radius: 0; }
+  .plan-modal .drawer-header { padding: 6px 6px 6px 14px; gap: 2px; }
+  .plan-check { display: flex; flex-direction: column; gap: 0; padding: 0; overflow-y: auto; scroll-padding-bottom: 76px; } /* the button that stays in view covers this much */
+  .plan-view { flex: none; padding: 0 10px; gap: 8px; }
+  .plan-frame { flex: none; height: 52vh; height: 52dvh; }
+  .plan-side { flex: none; min-height: 0; padding: 14px 10px 0; }
+  .plan-scroll { flex: none; overflow: visible; padding: 0 0 18px; }
+  .plan-end { display: contents; }
+  .plan-side > .plan-end > * { margin-bottom: 12px; }
+  .plan-end .btn-block { position: sticky; bottom: 10px; flex: none; box-shadow: 0 0 0 10px var(--surface); }
+  .plan-end .btn-primary:disabled { opacity: 1; background: #93b3b7; }
+  .plan-end label:first-child { display: flex; align-items: center; gap: 10px; }
+  .plan-end label:first-child .field-label { flex: none; }
+  .plan-tool, .plan-part summary, .plan-part .item-row-main, .plan-room .field, .plan-asks, .plan-warning .btn, .plan-split .btn, .plan-guess .btn { min-height: 44px; }
+  .plan-part .btn-close, .plan-zoom .btn-close { width: 44px; height: 44px; }
+  .plan-modal .field { font-size: 16px; }
+  .plan-drop { padding: 40px 16px; }
+}
+@media (max-width: 640px) {
+  .plan-modal .drawer-header h3 { font-size: 17px; }
+  .plan-tool { flex-direction: column; gap: 0; min-height: 52px; padding: 0 11px; font-size: 12.5px; }
+  .plan-hint { font-size: 12.5px; }
+  .plan-zoom { top: auto; bottom: 8px; right: 8px; flex-direction: row; }
+  .plan-frame:has(.plan-bar:not([hidden])) .plan-zoom { display: none; }
+  .plan-bar { bottom: 8px; padding: 6px; gap: 6px; }
+  .plan-bar .btn { min-height: 40px; padding: 0 10px; font-size: 14px; }
+  .plan-bar .btn-close { width: 40px; height: 40px; }
+  .plan-bar .plan-kinds .b-tab-btn2 { min-height: 38px; }
+  .plan-pages { grid-template-columns: 1fr 1fr; }
+}

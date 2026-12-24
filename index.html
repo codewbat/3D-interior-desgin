@@ -3,986 +3,584 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Conversational AI 3D Scene Studio</title>
+  <title>AI 3D Room Designer</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=5.0">
-  
+  <!-- Mukta covers Latin and Devanagari, so Hindi prompts look right too -->
+  <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="css/compare.css?v=1">
+  <link rel="stylesheet" href="css/walk.css?v=1">
+  <link rel="stylesheet" href="css/shape.css?v=1">
+  <link rel="stylesheet" href="css/facts.css?v=1">
+  <link rel="stylesheet" href="css/tools.css?v=1">
+  <link rel="stylesheet" href="css/palette.css?v=1">
+  <link rel="stylesheet" href="css/rates.css?v=1">
+  <link rel="stylesheet" href="css/materials.css?v=1">
+  <link rel="stylesheet" href="css/account.css?v=1">
+  <link rel="stylesheet" href="css/language.css?v=1">
+  <link rel="stylesheet" href="css/home.css?v=2">
+  <link rel="stylesheet" href="css/plan.css?v=2">
+
   <!-- Three.js and Addons -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js" integrity="sha384-wagZhIFgY4hD+7awjQjR4e2E294y6J2HSnd8eTNc15ZubTeQeVRZwhQJ+W6hnBsf" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js" integrity="sha384-fljlqkjWlmSFjkESkQvm77heIZpoWmXEOzlCA7kOpGUH+95Zk0yGfQieWM2q136E" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js" integrity="sha384-rGtaymDtw9nk80MOKrYMkPbGnrELAWx6L/Lxn7kG4sc4+09Aa1xll+AwI+/ZKGSz" crossorigin="anonymous"></script>
 </head>
 <body>
-  <!-- 3D Canvas -->
+  <!-- Icons, used with <svg class="i"><use href="#i-name"/></svg> -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2zM16 14.5h.01"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.900 0-1.300-1-1.600-1-2.600 0-.9.700-1.500 1.600-1.500H17a4 4 0 0 0 4-4c0-4.400-4-8-9-8zM7.500 12h.01M9.500 7.800h.01M14.500 7.800h.01"/></symbol>
+    <symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 2.800 8 4.600v9.200l-8 4.600-8-4.600V7.400zM4.300 7.500 12 12l7.700-4.500M12 12v9"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.500 11l4.500 4.500 4.500-4.500M4 20h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V5M5.500 11.500 12 5l6.500 6.500"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="M12 3v18M9 6H4v12h5M15 6h5v12h-5"/></symbol>
+    <symbol id="i-room" viewBox="0 0 24 24"><path d="M4 20V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v15M2 20h20M9 20v-8h6v8"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM15 9V4H5v11h4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+    <symbol id="i-turn-left" viewBox="0 0 24 24"><path d="M4 4v5h5M4.500 9A8 8 0 1 1 4 13"/></symbol>
+    <symbol id="i-turn-right" viewBox="0 0 24 24"><path d="M20 4v5h-5M19.500 9A8 8 0 1 0 20 13"/></symbol>
+    <symbol id="i-walk" viewBox="0 0 24 24"><path d="M13 5.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3zM12 8.500l-1 6 3.500 2.500 1 4.500M11 14.500 9.500 18 7 21.500M12 8.500 8.500 10.500 7.500 14M12 8.500l3 3.500 3 1"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.500 12 3.500l4 4M5 12v8h14v-8"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 12V6a1.500 1.500 0 0 1 3 0v5V4.500a1.500 1.500 0 0 1 3 0V11V6a1.500 1.500 0 0 1 3 0v8a6 6 0 0 1-6 6h-1c-2 0-3.500-1-4.500-2.500L3.300 14a1.500 1.500 0 0 1 2.400-1.700L8 14.500"/></symbol>
+    <symbol id="i-pointer" viewBox="0 0 24 24"><path d="M5 4l5.500 15 2.300-6.200L19 10.500z"/></symbol>
+    <symbol id="i-shape-l" viewBox="0 0 24 24"><path d="M4 4h8v8h8v8H4z"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l4.500-4.500 4 4 2.500-2.500 5 5M15.500 9h.01"/></symbol>
+    <symbol id="i-room-hall" viewBox="0 0 24 24"><path d="M4 21V11a8 8 0 0 1 16 0v10M8 21v-9a4 4 0 0 1 8 0v9M2 21h20"/></symbol>
+    <symbol id="i-room-office" viewBox="0 0 24 24"><path d="M5 4h14v9H5zM12 13v3M3 16h18M5 16v5M19 16v5"/></symbol>
+    <symbol id="i-room-living" viewBox="0 0 24 24"><path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M3 11a2 2 0 0 1 3.500 1.500V14h11v-1.500A2 2 0 0 1 21 11v7H3zM5 18v2M19 18v2"/></symbol>
+    <symbol id="i-room-bedroom" viewBox="0 0 24 24"><path d="M3 20V6M3 16h18v4M21 16v-2a4 4 0 0 0-4-4h-6v6M7 13a1.800 1.800 0 1 0 0-3.600 1.800 1.800 0 0 0 0 3.600z"/></symbol>
+    <symbol id="i-room-cafe" viewBox="0 0 24 24"><path d="M5 9h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 10h1.500a2.500 2.500 0 0 1 0 5H17M8.500 3v2.500M13 3v2.500"/></symbol>
+    <symbol id="i-room-kitchen" viewBox="0 0 24 24"><path d="M3 11h18v9H3zM9 11v9M15 11v9M5 8h5M5 5h5M16 11V6h3M12 15h.01M18 15h.01"/></symbol>
+    <symbol id="i-room-bath" viewBox="0 0 24 24"><path d="M3 12h18v2a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM7 19v2M17 19v2M6 12V6a2.500 2.500 0 0 1 5 0"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 12h18M11 4v8M4 4h16v16H4zM14 12v8"/></symbol>
+    <symbol id="i-room-custom" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 9v6M9 12h6"/></symbol>
+  </svg>
+
   <div id="canvas-container"></div>
 
-  <!-- ⚡ Floating AI Action Toast Notification -->
-  <div id="ai-global-toast" class="ai-global-toast hidden">
-    <div class="toast-glow"></div>
-    <div class="toast-icon">⚡</div>
-    <div class="toast-body">
-      <div class="toast-title" id="toast-title">AI Auto-Adjust Applied</div>
-      <div class="toast-msg" id="toast-msg">Scene optimized within budget!</div>
-    </div>
-  </div>
-
-  <!-- Top Glass Header (Fixed & Always Visible) -->
-  <!-- Top Glass Header (Fixed & Always Visible) -->
   <header class="top-nav">
-    <div class="brand">
-      <div class="logo-icon">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l4 6 5-7 5 7 4-6v11H3z"/><path d="M3 18h18"/></svg>
-      </div>
-      <div class="brand-text">
-        <h1>AI 3D Scene Designer</h1>
-        <span id="scene-specs-badge" class="badge">Conversational Real-time Prompt Engine</span>
-      </div>
+    <button class="btn btn-quiet brand" id="btn-designs" title="Your designs and new rooms" aria-label="Your designs and new rooms">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 27V14.500C5 8 10 4 16 4s11 4 11 10.500V27M11 27V16c0-3.500 2-5.500 5-5.500s5 2 5 5.500v11M3 27h26"/></svg>
+      <svg class="i chev"><use href="#i-chevron"/></svg>
+    </button>
+    <div class="brand-text">
+      <input id="design-name" class="design-name" aria-label="Design name" maxlength="60" spellcheck="false">
+      <span class="badge"><span id="scene-specs-badge"></span> · <span id="save-status" role="status"></span></span>
+    </div>
+    <div class="history">
+      <button id="btn-undo" class="btn btn-quiet btn-icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg class="i"><use href="#i-undo"/></svg></button>
+      <button id="btn-redo" class="btn btn-quiet btn-icon" title="Redo (Ctrl+Y)" aria-label="Redo" disabled><svg class="i"><use href="#i-redo"/></svg></button>
+      <span id="mount-compare"></span>
     </div>
 
-    <!-- Live Scene Status -->
-    <div class="quick-stats" id="quick-stats">
-      <div class="stat-item">
-        <span class="stat-val" id="stat-dim">40m × 30m × 8m</span>
-        <span class="stat-lbl">Dimensions</span>
-      </div>
-      <div class="stat-item">
-        <span class="stat-val" id="stat-tables-count">40 Tables</span>
-        <span class="stat-lbl">Tables</span>
-      </div>
-      <div class="stat-item">
-        <span class="stat-val" id="stat-chairs-count">400 Chairs</span>
-        <span class="stat-lbl">Chairs</span>
-      </div>
-      <div class="stat-item">
-        <span class="stat-val" id="stat-curtain-color" style="color: #f43f5e;">Crimson</span>
-        <span class="stat-lbl">Curtains</span>
-      </div>
-      <div class="stat-item">
-        <span class="stat-val" id="stat-cloth-color" style="color: #fdfbf7;">Ivory</span>
-        <span class="stat-lbl">Tablecloth</span>
-      </div>
-      <div class="stat-item">
-        <span class="stat-val" id="stat-ch-style" style="color: #c9a227;">Cascading</span>
-        <span class="stat-lbl">Jhumer / Lights</span>
-      </div>
-      <div class="stat-item budget-stat-item" id="btn-quick-budget" title="Click to view live itemized budget breakdown">
-        <span class="stat-val stat-budget" id="stat-budget-total">$18,450</span>
-        <span class="stat-lbl">Budget <span id="stat-budget-delta" class="stat-delta"></span></span>
-      </div>
-    </div>
+    <button class="budget-pill" id="btn-quick-budget" title="See what the total is made of">
+      <span class="budget-pill-label">Total</span>
+      <span class="stat-budget" id="stat-budget-total">$0</span>
+      <span id="stat-budget-delta" class="stat-delta"></span>
+    </button>
 
-    <div class="nav-actions">
-      <!-- Primary Action: Solid Gold -->
-      <button id="btn-header-auto-adjust" class="btn btn-primary" title="Instantly optimize scene layout to fit target budget">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-        AI Auto-Budget
-      </button>
-      <!-- Secondary Action: Prominent Outlined -->
-      <button id="btn-toggle-budget" class="btn btn-budget">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M14.8 9A2 2 0 0 0 13 8h-2a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4h-2a2 2 0 0 1-1.8-1"/><path d="M12 6v2m0 8v2"/></svg>
-        Budget Studio
-      </button>
-      <button id="btn-color-templates" class="btn btn-secondary" title="Explore AI Color Templates & Harmony Synergy">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
-        AI Color Palettes
-      </button>
-      <!-- Neutral Utility Actions -->
-      <button id="btn-toggle-trellis" class="btn btn-secondary">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-        TRELLIS 3D
-      </button>
-      <button id="btn-toggle-customizer" class="btn btn-secondary">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-        Manual Controls
-      </button>
-      <button id="btn-toggle-json" class="btn btn-secondary">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
-        JSON
-      </button>
-      <button id="btn-export-glb" class="btn btn-secondary">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-        Export GLB
-      </button>
-    </div>
+    <nav class="nav-actions" aria-label="Tools">
+      <button id="btn-toggle-add" class="btn btn-primary" title="Add furniture, doors, lights"><svg class="i"><use href="#i-plus"/></svg><span>Add</span></button>
+      <button id="btn-toggle-room" class="btn btn-quiet" title="Room size, walls and floor"><svg class="i"><use href="#i-room"/></svg><span>Room</span></button>
+      <button id="btn-toggle-customizer" class="btn btn-quiet" title="Hall chairs, cloth and curtains" data-hall-only><svg class="i"><use href="#i-sliders"/></svg><span>Decor</span></button>
+      <button id="btn-color-templates" class="btn btn-quiet" title="Colour themes" data-hall-only><svg class="i"><use href="#i-palette"/></svg><span>Themes</span></button>
+      <button id="btn-toggle-trellis" class="btn btn-quiet" title="Make a new 3D model from words"><svg class="i"><use href="#i-cube"/></svg><span>AI model</span></button>
+      <button id="btn-toggle-share" class="btn btn-quiet" title="Photo, PDF, link, files"><svg class="i"><use href="#i-share"/></svg><span>Share</span></button>
+    </nav>
   </header>
 
-  <!-- Left Sidebar Controls -->
-  <aside class="sidebar" id="sidebar">
-    <div class="sidebar-header">
-      <h2>Camera & Viewport</h2>
-      <span class="subtext">3D Scene Presets</span>
-    </div>
-
-      <!-- Camera Presets -->
-      <div class="control-group">
-        <label class="group-title">Camera Perspectives</label>
+  <!-- View panel -->
+  <aside class="sidebar panel" id="sidebar">
+    <button class="sidebar-toggle" id="btn-toggle-sidebar" aria-expanded="true" aria-controls="sidebar-body">
+      <span>View</span><svg class="i"><use href="#i-chevron"/></svg>
+    </button>
+    <div class="sidebar-body" id="sidebar-body">
+      <section>
+        <h2 class="group-title">Camera</h2>
+        <div class="grid-2" id="camera-buttons"></div>
+        <div id="mount-walk"></div>
+      </section>
+      <section>
+        <h2 class="group-title">Lighting</h2>
         <div class="grid-2">
-          <button class="preset-btn" data-cam="stage">Stage & Mandap</button>
-          <button class="preset-btn active" data-cam="walkthrough">Aisle View</button>
-          <button class="preset-btn" data-cam="overview">Full Overview</button>
-          <button class="preset-btn" data-cam="diorama">3D Diorama</button>
-          <button class="preset-btn" data-cam="meeting">Banquet Dining</button>
-          <button class="preset-btn" data-cam="workstation">Buffet Promenade</button>
+          <button class="theme-btn active" data-theme="evening">Warm gold</button>
+          <button class="theme-btn" data-theme="daylight">Daylight</button>
+          <button class="theme-btn" data-theme="royal">Royal</button>
+          <button class="theme-btn" data-theme="cyber">Midnight</button>
         </div>
-      </div>
-
-    <!-- Lighting Themes -->
-    <div class="control-group">
-      <label class="group-title">Lighting & Ambience</label>
-      <div class="grid-2">
-        <button class="theme-btn active" data-theme="evening">Warm Gold</button>
-        <button class="theme-btn" data-theme="daylight">Studio Daylight</button>
-        <button class="theme-btn" data-theme="royal">Royal Velvet</button>
-        <button class="theme-btn" data-theme="cyber">Midnight Gala</button>
-      </div>
-    </div>
-
-    <!-- Visibility Layers -->
-    <div class="control-group">
-      <label class="group-title">Visibility Layers</label>
-      <div class="toggle-list">
-        <label class="switch-row">
-          <span>Ceiling & Chandeliers (Jhumer)</span>
-          <input type="checkbox" id="toggle-ceiling" checked>
-          <span class="slider"></span>
-        </label>
-        <label class="switch-row">
-          <span>Arched Windows & Garden</span>
-          <input type="checkbox" id="toggle-walls" checked>
-          <span class="slider"></span>
-        </label>
-        <label class="switch-row">
-          <span>Dimensions & Grid</span>
-          <input type="checkbox" id="toggle-grid" checked>
-          <span class="slider"></span>
-        </label>
-      </div>
-    </div>
-
-    <!-- Custom GLB Drag & Drop Zone -->
-    <div class="dropzone-box" id="glb-dropzone">
-      <div class="drop-icon">📦</div>
-      <strong>Drag & Drop Custom .GLB</strong>
-      <p>Drop TRELLIS / Poly Haven models here</p>
-      <input type="file" id="file-input-glb" accept=".glb,.gltf" style="display: none;">
-      <button class="btn btn-xs btn-secondary" style="margin-top: 6px;" onclick="document.getElementById('file-input-glb').click()">Browse File</button>
+      </section>
+      <section>
+        <h2 class="group-title">Show</h2>
+        <label class="switch-row"><span>Ceiling and lights</span><input type="checkbox" id="toggle-ceiling" checked><span class="slider"></span></label>
+        <label class="switch-row"><span>Walls</span><input type="checkbox" id="toggle-walls" checked><span class="slider"></span></label>
+        <label class="switch-row"><span>Floor grid</span><input type="checkbox" id="toggle-grid"><span class="slider"></span></label>
+      </section>
+      <section>
+        <h2 class="group-title">In this room</h2>
+        <dl class="scene-facts" id="quick-stats"></dl>
+      </section>
+      <section id="mount-language"></section>
     </div>
   </aside>
 
-  <!-- Right Drawer: Furniture & Material Customizer -->
-  <div class="customizer-drawer hidden" id="customizer-drawer">
+  <!-- Furniture -->
+  <div class="drawer panel hidden" id="customizer-drawer">
     <div class="drawer-header">
-      <div class="drawer-title">
-        <span class="code-tag">🛠️ PBR</span>
-        <h3>Manual Controls & Customizer</h3>
-      </div>
-      <button id="btn-close-customizer" class="btn-close">&times;</button>
+      <h3>Furniture and materials</h3>
+      <button id="btn-close-customizer" class="btn-close" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
     </div>
-
-    <div class="customizer-body">
-      <!-- 🪑 Chair 3D Model Style -->
-      <div class="custom-section">
-        <label class="section-title">Chair 3D Model Style</label>
+    <div class="drawer-body">
+      <section class="custom-section">
+        <h4 class="section-title">Chairs</h4>
         <div class="style-grid">
-          <button class="style-card active" data-chair-style="chiavari">
-            <span class="card-icon">👑</span>
-            <div class="card-info">
-              <strong>Chiavari Gold</strong>
-              <small>Carved Spindles & Velvet</small>
-            </div>
-          </button>
-          <button class="style-card" data-chair-style="velvet_armchair">
-            <span class="card-icon">🛋️</span>
-            <div class="card-info">
-              <strong>Royal Armchair</strong>
-              <small>Curved Shell & Padded</small>
-            </div>
-          </button>
-          <button class="style-card" data-chair-style="crossback">
-            <span class="card-icon">🪵</span>
-            <div class="card-info">
-              <strong>French Crossback</strong>
-              <small>Artisan Wood Curve</small>
-            </div>
-          </button>
-          <button class="style-card" data-chair-style="modern_dining">
-            <span class="card-icon">✨</span>
-            <div class="card-info">
-              <strong>Modern Minimalist</strong>
-              <small>Tapered Metal & Leather</small>
-            </div>
-          </button>
+          <button class="style-card active" data-chair-style="chiavari"><span class="card-thumb"></span><strong>Chiavari</strong></button>
+          <button class="style-card" data-chair-style="velvet_armchair"><span class="card-thumb"></span><strong>Velvet armchair</strong></button>
+          <button class="style-card" data-chair-style="crossback"><span class="card-thumb"></span><strong>Crossback</strong></button>
+          <button class="style-card" data-chair-style="modern_dining"><span class="card-thumb"></span><strong>Modern</strong></button>
         </div>
-      </div>
-
-      <!-- 🎨 Chair Materials & Colors -->
-      <div class="custom-section">
-        <label class="section-title">Chair Cushion & Velvet Color</label>
+        <span class="field-label">Cushion colour</span>
         <div class="color-palette" id="chair-cushion-palette">
-          <button class="color-dot active" data-cushion="#721121" style="background: #721121;" title="Burgundy Crimson"></button>
-          <button class="color-dot" data-cushion="#0e1f3d" style="background: #0e1f3d;" title="Royal Navy"></button>
-          <button class="color-dot" data-cushion="#143622" style="background: #143622;" title="Emerald Green"></button>
-          <button class="color-dot" data-cushion="#d4af37" style="background: #d4af37;" title="Imperial Gold"></button>
-          <button class="color-dot" data-cushion="#1c1917" style="background: #1c1917;" title="Midnight Onyx"></button>
-          <button class="color-dot" data-cushion="#fdfbf7" style="background: #fdfbf7;" title="Ivory Cream"></button>
+          <button class="color-dot active" data-cushion="#721121" style="background:#721121" title="Crimson"></button>
+          <button class="color-dot" data-cushion="#0e1f3d" style="background:#0e1f3d" title="Navy"></button>
+          <button class="color-dot" data-cushion="#143622" style="background:#143622" title="Emerald"></button>
+          <button class="color-dot" data-cushion="#d4af37" style="background:#d4af37" title="Gold"></button>
+          <button class="color-dot" data-cushion="#1c1917" style="background:#1c1917" title="Black"></button>
+          <button class="color-dot" data-cushion="#fdfbf7" style="background:#fdfbf7" title="Ivory"></button>
         </div>
-      </div>
-
-      <!-- 🎭 Stage Curtains Color -->
-      <div class="custom-section">
-        <label class="section-title">Stage Velvet Curtains Color</label>
-        <div class="color-palette" id="curtain-palette">
-          <button class="color-dot active" data-curtain="#721121" style="background: #721121;" title="Velvet Crimson"></button>
-          <button class="color-dot" data-curtain="#143622" style="background: #143622;" title="Emerald Green"></button>
-          <button class="color-dot" data-curtain="#0e1f3d" style="background: #0e1f3d;" title="Royal Navy"></button>
-          <button class="color-dot" data-curtain="#d4af37" style="background: #d4af37;" title="Imperial Gold"></button>
-          <button class="color-dot" data-curtain="#4a154b" style="background: #4a154b;" title="Royal Purple"></button>
-          <button class="color-dot" data-curtain="#111317" style="background: #111317;" title="Midnight Black"></button>
-        </div>
-      </div>
-
-      <!-- ✨ Chandelier / Jhumer Design Style -->
-      <div class="custom-section">
-        <label class="section-title">Chandelier (Jhumer) Design</label>
-        <div class="style-grid">
-          <button class="style-card active" data-ch-style="cascading">
-            <span class="card-icon">💎</span>
-            <div class="card-info">
-              <strong>Cascading Crystal</strong>
-              <small>Multi-Tier Imperial</small>
-            </div>
-          </button>
-          <button class="style-card" data-ch-style="modern_rings">
-            <span class="card-icon">💫</span>
-            <div class="card-info">
-              <strong>Modern Gold Rings</strong>
-              <small>Geometric LED Hoops</small>
-            </div>
-          </button>
-          <button class="style-card" data-ch-style="sputnik">
-            <span class="card-icon">🌟</span>
-            <div class="card-info">
-              <strong>Sputnik Starburst</strong>
-              <small>Brass Star Rods</small>
-            </div>
-          </button>
-          <button class="style-card" data-ch-style="lantern">
-            <span class="card-icon">🏮</span>
-            <div class="card-info">
-              <strong>Gothic Lantern</strong>
-              <small>Glass & Wrought Iron</small>
-            </div>
-          </button>
-        </div>
-      </div>
-
-      <!-- 🍽️ Tablecloth Color -->
-      <div class="custom-section">
-        <label class="section-title">Tablecloth Color</label>
+      </section>
+      <section class="custom-section">
+        <h4 class="section-title">Tablecloth</h4>
         <div class="color-palette" id="tablecloth-palette">
-          <button class="color-dot active" data-cloth="#fdfbf7" style="background: #fdfbf7;" title="Ivory Silk"></button>
-          <button class="color-dot" data-cloth="#721121" style="background: #721121;" title="Burgundy"></button>
-          <button class="color-dot" data-cloth="#0e1f3d" style="background: #0e1f3d;" title="Midnight Blue"></button>
-          <button class="color-dot" data-cloth="#143622" style="background: #143622;" title="Emerald"></button>
-          <button class="color-dot" data-cloth="#111317" style="background: #111317;" title="Black Velvet"></button>
-          <button class="color-dot" data-cloth="#d4af37" style="background: #d4af37;" title="Gold Brocade"></button>
+          <button class="color-dot active" data-cloth="#d4af37" style="background:#d4af37" title="Gold"></button>
+          <button class="color-dot" data-cloth="#fdfbf7" style="background:#fdfbf7" title="Ivory"></button>
+          <button class="color-dot" data-cloth="#721121" style="background:#721121" title="Crimson"></button>
+          <button class="color-dot" data-cloth="#0e1f3d" style="background:#0e1f3d" title="Navy"></button>
+          <button class="color-dot" data-cloth="#143622" style="background:#143622" title="Emerald"></button>
+          <button class="color-dot" data-cloth="#111317" style="background:#111317" title="Black"></button>
         </div>
-      </div>
+      </section>
+      <section class="custom-section">
+        <h4 class="section-title">Stage curtains</h4>
+        <div class="color-palette" id="curtain-palette">
+          <button class="color-dot active" data-curtain="#721121" style="background:#721121" title="Crimson"></button>
+          <button class="color-dot" data-curtain="#143622" style="background:#143622" title="Emerald"></button>
+          <button class="color-dot" data-curtain="#0e1f3d" style="background:#0e1f3d" title="Navy"></button>
+          <button class="color-dot" data-curtain="#d4af37" style="background:#d4af37" title="Gold"></button>
+          <button class="color-dot" data-curtain="#4a154b" style="background:#4a154b" title="Purple"></button>
+          <button class="color-dot" data-curtain="#111317" style="background:#111317" title="Black"></button>
+        </div>
+      </section>
+      <section class="custom-section">
+        <h4 class="section-title">Chandelier (jhumer)</h4>
+        <div class="style-grid">
+          <button class="style-card active" data-ch-style="cascading"><span class="card-thumb"></span><strong>Cascading crystal</strong></button>
+          <button class="style-card" data-ch-style="classic_crystal"><span class="card-thumb"></span><strong>Candle arms</strong></button>
+          <button class="style-card" data-ch-style="modern_rings"><span class="card-thumb"></span><strong>Gold rings</strong></button>
+          <button class="style-card" data-ch-style="sputnik"><span class="card-thumb"></span><strong>Sputnik</strong></button>
+          <button class="style-card" data-ch-style="lantern"><span class="card-thumb"></span><strong>Lanterns</strong></button>
+        </div>
+      </section>
     </div>
   </div>
 
-  <!-- Right Drawer: 🤖 Microsoft TRELLIS Text-to-3D Generator -->
-  <div class="trellis-drawer hidden" id="trellis-drawer">
+  <!-- Text to 3D -->
+  <div class="drawer panel hidden" id="trellis-drawer">
     <div class="drawer-header">
-      <div class="drawer-title">
-        <span class="code-tag" style="background: rgba(99, 102, 241, 0.2); color: #818cf8; border-color: rgba(99, 102, 241, 0.4);">🤖 TRELLIS AI</span>
-        <h3>Microsoft TRELLIS Text-to-3D</h3>
-      </div>
-      <button id="btn-close-trellis" class="btn-close">&times;</button>
+      <h3>Make a 3D model with AI</h3>
+      <button id="btn-close-trellis" class="btn-close" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
     </div>
-
-    <div class="customizer-body">
-      <!-- Target Scene Asset Category -->
-      <div class="custom-section">
-        <label class="section-title">1. Target Object in Scene</label>
+    <div class="drawer-body">
+      <section class="custom-section">
+        <h4 class="section-title">What should it replace?</h4>
         <div class="grid-2">
-          <button class="target-card active" data-target-type="chair">
-            <span class="card-icon">🪑</span>
-            <div><strong>Chair</strong><small>Replace 400 Chairs</small></div>
-          </button>
-          <button class="target-card" data-target-type="table">
-            <span class="card-icon">🍽️</span>
-            <div><strong>Table</strong><small>Replace 40 Tables</small></div>
-          </button>
-          <button class="target-card" data-target-type="chandelier">
-            <span class="card-icon">✨</span>
-            <div><strong>Jhumer</strong><small>Replace Chandeliers</small></div>
-          </button>
-          <button class="target-card" data-target-type="stage_decor">
-            <span class="card-icon">🎭</span>
-            <div><strong>Stage Decor</strong><small>Centerpiece / Arch</small></div>
-          </button>
+          <button class="target-card active" data-target-type="chair">All chairs</button>
+          <button class="target-card" data-target-type="table">All tables</button>
+          <button class="target-card" data-target-type="chandelier">Chandeliers</button>
+          <button class="target-card" data-target-type="stage_decor">Stage decor</button>
         </div>
-      </div>
-
-      <!-- 🧠 Groq Intelligence & Model Key Config -->
-      <div class="custom-section groq-config-section">
-        <div class="groq-header-row">
-          <label class="section-title" style="margin: 0;">🧠 Groq Model Intelligence</label>
-          <span id="groq-status-badge" class="badge-tag groq-badge">Checking...</span>
-        </div>
-        <div class="groq-key-input-row">
-          <input type="password" id="groq-key-input" class="groq-key-field" placeholder="Enter GROQ_API_KEY (gsk_...)" />
-          <button id="btn-save-groq-key" class="btn btn-xs btn-primary">Save Key</button>
-        </div>
-        <small class="groq-hint">Powers Llama-3.3-70B for instant prompt node decomposition.</small>
-      </div>
-
-      <!-- Text-to-3D Prompt -->
-      <div class="custom-section">
-        <div class="groq-header-row">
-          <label class="section-title" style="margin: 0;">2. Describe 3D Object</label>
-          <button id="btn-deconstruct-nodes" class="btn-deconstruct-prompt" title="Extract semantic prompt nodes with Groq">
-            <span>✨ Deconstruct to Nodes</span>
-          </button>
-        </div>
-        <textarea id="trellis-prompt-input" rows="3" class="trellis-textarea" placeholder="e.g. 'a royal gold baroque banquet chair with crimson velvet cushion' or 'a modern crystal multi-tier ring chandelier'"></textarea>
-      </div>
-
-      <!-- 🧩 Deconstructed Semantic Node Graph Preview -->
-      <div id="node-graph-container" class="custom-section node-graph-section hidden">
-        <label class="section-title">🧩 Extracted Semantic Nodes (Groq)</label>
-        <div class="nodes-grid">
-          <div class="node-card">
-            <span class="node-card-tag">NODE 1 • TARGET</span>
-            <strong id="node-val-target">Chair</strong>
-          </div>
-          <div class="node-card">
-            <span class="node-card-tag">NODE 2 • STYLE</span>
-            <strong id="node-val-style">Royal Neoclassical</strong>
-          </div>
-          <div class="node-card">
-            <span class="node-card-tag">NODE 3 • MATERIALS</span>
-            <strong id="node-val-materials">Solid Gold, Velvet</strong>
-          </div>
-          <div class="node-card">
-            <span class="node-card-tag">NODE 4 • GEOMETRY</span>
-            <strong id="node-val-geom">Curved cabriole legs</strong>
-          </div>
-        </div>
-        <div class="assembled-prompt-box">
-          <div class="assembled-header">
-            <span class="badge-mini">⚡ SYNTHESIZED TRELLIS PROMPT</span>
-            <button id="btn-use-assembled" class="btn-link-xs">Use in Generation</button>
-          </div>
-          <p id="assembled-prompt-text" class="assembled-text"></p>
-        </div>
-      </div>
-
-      <!-- Preset Quick Prompts -->
-      <div class="custom-section">
-        <label class="section-title">Quick AI Presets</label>
+      </section>
+      <section class="custom-section">
+        <h4 class="section-title"><label for="trellis-prompt-input">Describe it</label></h4>
+        <textarea id="trellis-prompt-input" rows="3" class="field" placeholder="A royal gold banquet chair with a crimson velvet cushion"></textarea>
         <div class="trellis-preset-chips">
-          <button class="t-chip" data-t-target="chair" data-t-prompt="a royal gold neoclassical banquet chair with red velvet cushion">👑 Royal Gold Chair</button>
-          <button class="t-chip" data-t-target="chair" data-t-prompt="a modern scandinavian oak wooden dining chair with curved backrest">🪵 Nordic Wood Chair</button>
-          <button class="t-chip" data-t-target="chandelier" data-t-prompt="a luxury multi-tier cascading crystal chandelier with warm golden glow">💎 Crystal Chandelier</button>
-          <button class="t-chip" data-t-target="table" data-t-prompt="an ornate white marble banquet table with carved gold leaf pedestal">🏛️ Marble Pedestal Table</button>
+          <button class="t-chip" data-t-target="chair" data-t-prompt="a royal gold neoclassical banquet chair with red velvet cushion">Royal gold chair</button>
+          <button class="t-chip" data-t-target="chair" data-t-prompt="a modern scandinavian oak wooden dining chair with curved backrest">Oak chair</button>
+          <button class="t-chip" data-t-target="chandelier" data-t-prompt="a luxury multi-tier cascading crystal chandelier with warm golden glow">Crystal chandelier</button>
+          <button class="t-chip" data-t-target="table" data-t-prompt="an ornate white marble banquet table with carved gold leaf pedestal">Marble table</button>
+        </div>
+        <button id="btn-deconstruct-nodes" class="btn btn-outline"><span>Improve my description</span></button>
+      </section>
+      <section id="node-graph-container" class="custom-section hidden">
+        <h4 class="section-title">What the AI understood</h4>
+        <dl class="scene-facts">
+          <dt>Object</dt><dd id="node-val-target">Chair</dd>
+          <dt>Style</dt><dd id="node-val-style">-</dd>
+          <dt>Materials</dt><dd id="node-val-materials">-</dd>
+          <dt>Shape</dt><dd id="node-val-geom">-</dd>
+        </dl>
+        <p id="assembled-prompt-text" class="note"></p>
+        <button id="btn-use-assembled" class="btn btn-outline">Use this description</button>
+      </section>
+      <button id="btn-run-trellis" class="btn btn-primary btn-block"><svg class="i"><use href="#i-cube"/></svg><span>Generate model</span></button>
+      <div id="trellis-status-box" class="trellis-status-box hidden">
+        <div class="status-spinner"></div>
+        <div>
+          <strong id="trellis-status-title">Contacting the model server</strong>
+          <p id="trellis-status-desc">This can take a few minutes</p>
         </div>
       </div>
-
-      <!-- Action Button & Server Status -->
-      <div class="custom-section">
-        <button id="btn-run-trellis" class="btn btn-ai-generate-full">
-          <span class="btn-icon">⚡</span>
-          <span>Generate with TRELLIS AI</span>
-        </button>
-        <div id="trellis-status-box" class="trellis-status-box hidden">
-          <div class="status-spinner"></div>
-          <div class="status-text-wrapper">
-            <strong id="trellis-status-title">Contacting Hugging Face GPU...</strong>
-            <p id="trellis-status-desc">Generating 3D Neural Gaussians & extracting GLB mesh</p>
-          </div>
+      <section class="custom-section">
+        <h4 class="section-title">Custom models in the scene</h4>
+        <div id="active-custom-models-list" class="custom-models-list"><p class="note">None yet. The hall uses the built-in models.</p></div>
+      </section>
+      <section class="custom-section">
+        <div class="row-between">
+          <h4 class="section-title"><label for="groq-key-input">Groq API key</label></h4>
+          <span id="groq-status-badge" class="badge-tag">Checking</span>
         </div>
-      </div>
-
-      <!-- Active AI Models List -->
-      <div class="custom-section">
-        <label class="section-title">Active 3D Models in Scene</label>
-        <div id="active-custom-models-list" class="custom-models-list">
-          <div class="model-badge">
-            <span>Standard PBR Procedural Engine</span>
-            <span class="badge-tag">ACTIVE</span>
-          </div>
+        <div class="field-row">
+          <input type="password" id="groq-key-input" class="field" placeholder="gsk_..." autocomplete="off">
+          <button id="btn-save-groq-key" class="btn btn-outline">Save</button>
         </div>
-      </div>
+        <p class="note">Optional. With a key, prompts are read by a language model instead of built-in rules.</p>
+      </section>
     </div>
   </div>
 
-  <!-- Right Drawer: Live Scene Graph JSON Inspector -->
-  <div class="json-inspector-drawer hidden" id="json-drawer">
+  <!-- Scene JSON -->
+  <div class="drawer panel hidden" id="json-drawer">
     <div class="drawer-header">
-      <div class="drawer-title">
-        <span class="code-tag">&lt;JSON&gt;</span>
-        <h3>Live Scene Graph Schema</h3>
-      </div>
-      <div class="drawer-actions">
-        <button id="btn-apply-json" class="btn btn-xs btn-primary">Apply Changes</button>
-        <button id="btn-copy-json" class="btn btn-xs btn-secondary">Copy</button>
-        <button id="btn-close-json" class="btn-close">&times;</button>
-      </div>
+      <h3>Scene data</h3>
+      <button id="btn-copy-json" class="btn btn-outline">Copy</button>
+      <button id="btn-apply-json" class="btn btn-primary">Apply</button>
+      <button id="btn-close-json" class="btn-close" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
     </div>
-    <div class="editor-wrapper">
-      <textarea id="json-editor-area" spellcheck="false"></textarea>
-    </div>
+    <textarea id="json-editor-area" spellcheck="false" aria-label="Scene data"></textarea>
   </div>
 
-  <!-- Right Drawer: 💰 Dynamic Event Budget Tracker & Item Database Studio -->
-  <div class="budget-drawer hidden" id="budget-drawer">
+  <!-- Add -->
+  <div class="drawer panel hidden" id="add-drawer">
     <div class="drawer-header">
-      <div class="drawer-title">
-        <span class="code-tag" style="background: rgba(34, 197, 94, 0.15); color: #4ade80; border-color: rgba(34, 197, 94, 0.3);">💰 AI BUDGET & DB</span>
-        <h3>Budget & Item Database Studio</h3>
-      </div>
-      <div class="drawer-actions">
-        <div class="currency-toggle" id="currency-toggle">
-          <button class="curr-btn active" data-currency="USD">USD ($)</button>
-          <button class="curr-btn" data-currency="INR">INR (₹)</button>
-        </div>
-        <button id="btn-close-budget" class="btn-close">&times;</button>
-      </div>
+      <h3>Add to the room</h3>
+      <button data-close-drawer class="btn-close" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
     </div>
-
-    <!-- Segmented Navigation Tabs -->
     <div class="budget-tabs-bar">
-      <button class="b-tab-btn active" data-btab="manager">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-        Budget & AI
-      </button>
-      <button class="b-tab-btn" data-btab="dimensions">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-        Dimensions
-      </button>
-      <button class="b-tab-btn" data-btab="catalog">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-        Item DB
-      </button>
-      <button class="b-tab-btn" data-btab="quote">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16l3-2 3 2 3-2 3 2 3-2 3 2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-        Live Quote
-      </button>
+      <button class="b-tab-btn2 active" data-add-tab="catalogue">All items</button>
+      <button class="b-tab-btn2" data-add-tab="list">In this room (<span id="item-list-count">0</span>)</button>
+    </div>
+    <div class="drawer-body">
+      <div id="add-catalogue" class="custom-section">
+        <input type="search" id="add-search" class="field" placeholder="Search: sofa, almirah, pankha" aria-label="Search items">
+        <div id="add-groups" class="target-quick-chips"></div>
+        <div id="add-grid" class="style-grid"></div>
+        <section class="dropzone-box" id="glb-dropzone">
+          <button class="btn btn-outline" id="btn-browse-glb">Add your own 3D file</button>
+          <p>.glb up to 40 MB, or drop it here. It stays on this device.</p>
+          <input type="file" id="file-input-glb" accept=".glb,.gltf" hidden>
+        </section>
+      </div>
+      <div id="add-list" class="custom-section hidden">
+        <section class="custom-section" data-hall-only>
+          <h4 class="section-title">Hall parts</h4>
+          <div>
+            <label class="switch-row"><span>Stage</span><input type="checkbox" data-part="stage"><span class="slider"></span></label>
+            <label class="switch-row"><span>Stage sofa</span><input type="checkbox" data-part="sofa"><span class="slider"></span></label>
+            <label class="switch-row"><span>Stage curtains</span><input type="checkbox" data-part="curtains"><span class="slider"></span></label>
+            <label class="switch-row"><span>Flower arch</span><input type="checkbox" data-part="arch"><span class="slider"></span></label>
+            <label class="switch-row"><span>Aisle runner</span><input type="checkbox" data-part="aisle"><span class="slider"></span></label>
+            <label class="switch-row"><span>Buffet</span><input type="checkbox" data-part="buffet"><span class="slider"></span></label>
+          </div>
+        </section>
+        <h4 class="section-title">Added items</h4>
+        <div id="item-list" class="item-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Room -->
+  <div class="drawer panel hidden" id="room-drawer">
+    <div class="drawer-header">
+      <h3>Room</h3>
+      <div class="currency-toggle">
+        <button class="curr-like unit-btn" data-unit="ft">Feet</button>
+        <button class="curr-like unit-btn" data-unit="m">Metres</button>
+      </div>
+      <button data-close-drawer class="btn-close" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="drawer-body">
+      <section class="custom-section">
+        <h4 class="section-title">Size</h4>
+        <div class="size-row">
+          <label><span class="field-label">Width</span><input type="number" id="room-width" class="field" min="1" step="0.5"></label>
+          <label><span class="field-label">Length</span><input type="number" id="room-length" class="field" min="1" step="0.5"></label>
+          <label><span class="field-label">Height</span><input type="number" id="room-height" class="field" min="1" step="0.5"></label>
+        </div>
+      </section>
+      <section class="custom-section" id="mount-shape"></section>
+      <section class="custom-section"><h4 class="section-title">Walls</h4><div class="color-palette" id="wall-palette"></div></section>
+      <section class="custom-section" id="mount-palette"></section>
+      <section class="custom-section">
+        <h4 class="section-title">Floor</h4>
+        <div class="grid-2" id="floor-choices"></div>
+        <label class="switch-row"><span>Count the floor in the price</span><input type="checkbox" id="room-price-floor"><span class="slider"></span></label>
+      </section>
+      <section class="custom-section">
+        <button class="btn btn-outline" id="btn-new-room">New room or another design</button>
+        <button class="btn btn-outline" id="btn-start-over">Start this room over</button>
+      </section>
+    </div>
+  </div>
+
+  <!-- Share -->
+  <div class="drawer panel hidden" id="share-drawer">
+    <div class="drawer-header">
+      <h3>Save and share</h3>
+      <button data-close-drawer class="btn-close" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="drawer-body">
+      <section class="custom-section" id="mount-account"></section>
+      <section class="custom-section">
+        <h4 class="section-title">For a client</h4>
+        <button class="btn btn-primary btn-block" id="btn-print">Photo and quote as PDF</button>
+        <button class="btn btn-outline" id="btn-photo">Download photo (PNG)</button>
+        <button class="btn btn-outline" id="btn-copy-link">Copy design link</button>
+        <p class="note">For a PDF, choose “Save as PDF” in the print window. The link holds the whole design.</p>
+      </section>
+      <section class="custom-section">
+        <h4 class="section-title">Files</h4>
+        <button class="btn btn-outline" id="btn-save-file">Save design as a file</button>
+        <button class="btn btn-outline" id="btn-open-file">Open a design file</button>
+        <input type="file" id="file-input-design" accept=".json,application/json" hidden>
+        <button class="btn btn-outline" id="btn-export-glb">Download 3D file (.glb)</button>
+      </section>
+      <section class="custom-section">
+        <h4 class="section-title">Advanced</h4>
+        <button class="btn btn-quiet" id="btn-toggle-json">Edit scene data (JSON)</button>
+      </section>
+    </div>
+  </div>
+
+  <!-- Budget -->
+  <div class="drawer panel hidden" id="budget-drawer">
+    <div class="drawer-header">
+      <h3>Budget</h3>
+      <div class="currency-toggle" id="currency-toggle">
+        <button class="curr-btn active" data-currency="INR">₹ INR</button>
+        <button class="curr-btn" data-currency="USD">$ USD</button>
+      </div>
+      <button id="btn-close-budget" class="btn-close" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="budget-tabs-bar">
+      <button class="b-tab-btn active" data-btab="manager">Plan</button>
+      <button class="b-tab-btn" data-btab="dimensions" data-hall-only>Sizes</button>
+      <button class="b-tab-btn" data-btab="quote">Quote</button>
+      <button class="b-tab-btn" data-btab="catalog">Price list</button>
+      <button class="b-tab-btn" data-btab="rates">My rates</button>
     </div>
 
-    <!-- TAB 1: Budget Manager & AI Optimizer -->
-    <div class="budget-tab-content" id="tab-budget-manager">
-      <!-- Total Hero Card -->
-      <div class="budget-hero-card">
-        <div class="budget-hero-top">
-          <span class="hero-label">CURRENT TOTAL ESTIMATED VENUE COST</span>
-          <span id="budget-delta-badge" class="budget-delta-badge neutral">Calculating</span>
+    <div class="budget-tab-content drawer-body hidden" id="tab-budget-rates"></div>
+    <div class="budget-tab-content drawer-body" id="tab-budget-manager">
+      <section class="budget-hero-card">
+        <div class="budget-hero-amount" id="budget-hero-total">$0</div>
+        <span id="budget-delta-badge" class="budget-delta-badge"></span>
+        <div class="meter-bar-bg"><div class="meter-bar-fill" id="meter-bar-fill"></div></div>
+        <div class="row-between note">
+          <span><strong id="meter-percent-label">0%</strong> of target used</span>
+          <span><span id="meter-spent-val">$0</span> of <span id="meter-target-val">$0</span></span>
         </div>
-        <div class="budget-hero-amount" id="budget-hero-total">$18,450</div>
-        <div class="budget-hero-sub" id="budget-hero-sub">40 Tables • 400 Chairs • Stage & Mandap • Chandeliers</div>
-      </div>
+        <div class="note" id="budget-hero-sub"></div>
+      </section>
 
-      <!-- Target User Budget Input -->
-      <div class="budget-target-box">
-        <div class="meter-header">
-          <label class="meter-title">🎯 Target User Budget</label>
-          <span id="budget-variance-text" style="font-size: 10.5px; font-weight: 700; color: #4ade80;">Set your limit</span>
+      <section class="custom-section">
+        <div class="row-between">
+          <h4 class="section-title"><label for="input-target-budget">Your budget</label></h4>
+          <span id="budget-variance-text" class="variance">Set your limit</span>
         </div>
         <div class="target-input-row">
-          <span class="curr-symbol" id="curr-symbol-label">$</span>
-          <input type="number" id="input-target-budget" class="budget-target-input" value="15000" step="500" min="1000" />
+          <span class="curr-symbol" id="curr-symbol-label">₹</span>
+          <input type="number" id="input-target-budget" class="budget-target-input" step="500" min="100">
         </div>
-        <div class="target-quick-chips" id="target-quick-chips">
-          <!-- Populated dynamically based on USD/INR -->
-        </div>
-      </div>
+        <div class="target-quick-chips" id="target-quick-chips"></div>
+      </section>
 
-      <!-- 📊 Category Sub-Budget Allocations (Two-Pass Split) -->
-      <div class="category-alloc-card">
-        <div class="alloc-header">
-          <div style="display: flex; gap: 6px; align-items: center;">
-            <span>📊</span>
-            <strong>Category Budgets (Two-Pass)</strong>
-          </div>
-          <span class="badge-mini" style="background: rgba(34, 197, 94, 0.2); color: #86efac;">SURPLUS POOLING</span>
-        </div>
-        <div class="alloc-bars-grid">
-          <div class="alloc-item">
-            <div class="alloc-item-top">
-              <span>🍽️ Seating (45%)</span>
-              <strong id="cat-alloc-seating">$6,750</strong>
-            </div>
-            <div class="cat-mini-bar"><div id="bar-alloc-seating" class="cat-mini-fill" style="width: 45%;"></div></div>
-          </div>
-          <div class="alloc-item">
-            <div class="alloc-item-top">
-              <span>👑 Stage & Decor (35%)</span>
-              <strong id="cat-alloc-stage">$5,250</strong>
-            </div>
-            <div class="cat-mini-bar"><div id="bar-alloc-stage" class="cat-mini-fill" style="width: 35%; background: #ec4899;"></div></div>
-          </div>
-          <div class="alloc-item">
-            <div class="alloc-item-top">
-              <span>✨ Lighting & Aisle (20%)</span>
-              <strong id="cat-alloc-lighting">$3,000</strong>
-            </div>
-            <div class="cat-mini-bar"><div id="bar-alloc-lighting" class="cat-mini-fill" style="width: 20%; background: #eab308;"></div></div>
-          </div>
-        </div>
-      </div>
+      <section class="custom-section">
+        <h4 class="section-title">Do not change</h4>
+        <div class="protection-chips-row" id="budget-locks"></div>
+      </section>
 
-      <!-- 🔒 Category Protection Constraints -->
-      <div class="protection-toggles-card">
-        <div class="protection-header">
-          <div style="display: flex; gap: 6px; align-items: center;">
-            <span>🔒</span>
-            <strong>Protected Items / Categories</strong>
-          </div>
-          <span class="badge-mini" style="background: rgba(168, 85, 247, 0.2); color: #d8b4fe;">IMMUTABLE</span>
-        </div>
-        <p style="font-size: 10.5px; color: rgba(255,255,255,0.7); margin: 0; line-height: 1.35;">
-          Click to lock categories you refuse to compromise. Optimizer will exclude locked items from cuts.
-        </p>
-        <div class="protection-chips-row">
-          <button class="btn-protect-chip active" data-cat="lockSeatingHardware" title="Protects 100% of guest seating capacity. Knapsack optimizer adjusts fabric wraps, florals, floor and lighting instead!">
-            <span class="icon">🔒</span>
-            <span class="txt">Lock Capacity</span>
-          </button>
-          <button class="btn-protect-chip" data-cat="chairs">
-            <span class="icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3v9h12V3"/><path d="M6 12h12v4H6z"/><path d="M7 16v5M17 16v5"/></svg></span>
-            <span class="txt">Chairs</span>
-          </button>
-          <button class="btn-protect-chip" data-cat="tables">
-            <span class="icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="8" rx="9" ry="4"/><path d="M5 9v11M19 9v11M12 12v8"/></svg></span>
-            <span class="txt">Tables</span>
-          </button>
-          <button class="btn-protect-chip" data-cat="stage">
-            <span class="icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18M5 20V9a7 7 0 0 1 14 0v11M9 20V12a3 3 0 0 1 6 0v8"/></svg></span>
-            <span class="txt">Stage</span>
-          </button>
-          <button class="btn-protect-chip" data-cat="lighting">
-            <span class="icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M6 6h12M7 6l2 8h6l2-8M9 14v4l3 2 3-2v-4"/></svg></span>
-            <span class="txt">Jhumer</span>
-          </button>
-          <button class="btn-protect-chip" data-cat="walkway">
-            <span class="icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21l3-18M16 21l-3-18M9.5 12h5M8.8 16h6.4M10.2 8h3.6"/></svg></span>
-            <span class="txt">Aisle</span>
-          </button>
-        </div>
-      </div>
+      <section class="custom-section">
+        <h4 class="section-title">Fit the design to your budget</h4>
+        <p class="note">You see each plan and its changes first. Nothing changes until you apply one.</p>
+        <button id="btn-run-ai-adjust" class="btn btn-primary btn-block"><span>Show plans for this budget</span></button>
+        <div id="ai-tradeoff-box" class="ai-tradeoff-box hidden" aria-live="polite"><div class="tradeoff-cards-grid" id="tradeoff-cards-container"></div></div>
+      </section>
 
-      <!-- Live Animated Budget Meter -->
-      <div class="budget-meter-wrap">
-        <div class="meter-header">
-          <span class="meter-title">Budget Allocation</span>
-          <span class="meter-percent" id="meter-percent-label">123%</span>
-        </div>
-        <div class="meter-bar-bg">
-          <div class="meter-bar-fill status-danger" id="meter-bar-fill" style="width: 100%;"></div>
-        </div>
-        <div class="meter-stats-row">
-          <span>Current: <strong id="meter-spent-val">$18,450</strong></span>
-          <span>Target: <strong id="meter-target-val">$15,000</strong></span>
-        </div>
-      </div>
-
-      <!-- ⚡ AI Auto-Adjust Action Card -->
-      <!-- AI Auto-Adjust Action Card -->
-      <div class="ai-optimizer-card">
-        <div class="ai-opt-header">
-          <div class="ai-opt-title">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#B8860B" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-            <strong>Knapsack Budget Optimizer</strong>
-          </div>
-          <span class="badge-mini" style="background: rgba(184, 134, 11, 0.15); color: #C9A227; border: 1px solid rgba(184, 134, 11, 0.3);">Greedy Reductions</span>
-        </div>
-
-        <p style="font-size: 11px; color: #A79C8D; margin: 0; line-height: 1.4;">
-          AI uses data-driven greedy knapsack reduction (least painful quality cuts first) while respecting protected seating locks.
-        </p>
-
-        <div class="opt-strategies-row">
-          <button class="strat-btn active" data-strategy="balanced">Balanced</button>
-          <button class="strat-btn" data-strategy="economy">Economy</button>
-          <button class="strat-btn" data-strategy="luxury">Royal Luxury</button>
-        </div>
-
-        <button id="btn-run-ai-adjust" class="btn-ai-auto-adjust">
-          <span>Auto-Adjust Scene to Budget</span>
-        </button>
-
-        <!-- Interactive AI Trade-Off Negotiation Box -->
-        <div id="ai-tradeoff-box" class="ai-tradeoff-box hidden">
-          <div class="tradeoff-box-header">
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C9A227" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-              <strong>Interactive Trade-Off Options</strong>
-            </div>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <span id="tradeoff-ai-badge" class="badge-mini" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 10px; display: inline-flex; align-items: center; gap: 4px;">✨ <span id="tradeoff-ai-badge-text">AI Dynamic Tailoring</span></span>
-              <span class="badge-mini" style="background: rgba(184, 134, 11, 0.15); color: #C9A227; border: 1px solid rgba(184, 134, 11, 0.3);">3 Viable Paths</span>
-            </div>
-          </div>
-          <p style="font-size: 10.5px; color: #A79C8D; margin: 0;">
-            Fitting your budget requires a design trade-off. Click your preferred strategy below:
-          </p>
-          <div class="tradeoff-cards-grid" id="tradeoff-cards-container">
-            <!-- Populated dynamically: Plan A, Plan B, Plan C -->
-          </div>
-        </div>
-
-        <!-- AI Optimization Rationale -->
-        <div id="ai-rationale-box" class="ai-rationale-box hidden">
-          <strong style="color: #C9A227;">Optimization Summary:</strong>
-          <div id="ai-rationale-content">Scene adjusted successfully.</div>
-        </div>
-      </div>
+      <section class="custom-section">
+        <h4 class="section-title">Where the money goes</h4>
+        <div id="spend-bars" class="spend-bars"></div>
+      </section>
     </div>
 
-    <!-- TAB 2: Interactive Dimensions & Dynamic Pricing Sliders -->
-    <div class="budget-tab-content hidden" id="tab-budget-dimensions">
-      <div class="dim-controls-card">
-        <span class="hero-label">🎛️ DYNAMIC ITEM DIMENSIONS & REAL-TIME PRICING</span>
-        <p style="font-size: 11px; color: rgba(255,255,255,0.65); margin: 0;">
-          Dragging any dimension slider alters 3D geometry in real-time and recalculates item unit prices using physical formulas.
-        </p>
-
-        <!-- Table Radius Slider -->
-        <div class="dim-slider-item">
-          <div class="dim-slider-header">
-            <span class="dim-slider-name">🍽️ Table Radius / Diameter</span>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <span class="dim-val-pill" id="val-table-radius">0.9m (1.8m dia)</span>
-              <span class="dim-price-tag" id="price-table-unit">$154 / table</span>
-            </div>
-          </div>
-          <input type="range" id="slider-table-radius" class="dim-range-slider" min="0.65" max="2.8" step="0.05" value="0.9" />
-        </div>
-
-        <!-- Table Count Slider -->
-        <div class="dim-slider-item">
-          <div class="dim-slider-header">
-            <span class="dim-slider-name">🔢 Number of Tables</span>
-            <span class="dim-val-pill" id="val-table-count">40 Tables</span>
-          </div>
-          <input type="range" id="slider-table-count" class="dim-range-slider" min="1" max="48" step="1" value="40" />
-        </div>
-
-        <!-- Chairs Per Table Slider -->
-        <div class="dim-slider-item">
-          <div class="dim-slider-header">
-            <span class="dim-slider-name">🪑 Chairs per Table</span>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <span class="dim-val-pill" id="val-chair-count">10 Chairs</span>
-              <span class="dim-price-tag" id="price-chair-unit">$47 / chair</span>
-            </div>
-          </div>
-          <input type="range" id="slider-chair-count" class="dim-range-slider" min="2" max="20" step="1" value="10" />
-        </div>
-
-        <!-- Stage Width Slider -->
-        <div class="dim-slider-item">
-          <div class="dim-slider-header">
-            <span class="dim-slider-name">👑 Stage Width</span>
-            <span class="dim-val-pill" id="val-stage-width">12.0m</span>
-          </div>
-          <input type="range" id="slider-stage-width" class="dim-range-slider" min="6.0" max="18.0" step="0.5" value="12.0" />
-        </div>
-
-        <!-- Stage Depth Slider -->
-        <div class="dim-slider-item">
-          <div class="dim-slider-header">
-            <span class="dim-slider-name">📐 Stage Depth</span>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <span class="dim-val-pill" id="val-stage-depth">6.0m (72 m²)</span>
-              <span class="dim-price-tag" id="price-stage-total">$3,654 stage</span>
-            </div>
-          </div>
-          <input type="range" id="slider-stage-depth" class="dim-range-slider" min="3.0" max="8.0" step="0.5" value="6.0" />
-        </div>
-
-        <!-- Stage Curtain Drop Length Slider -->
-        <div class="dim-slider-item">
-          <div class="dim-slider-header">
-            <span class="dim-slider-name">🎭 Curtain Drop Height</span>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <span class="dim-val-pill" id="val-curtain-length">6.5m drop</span>
-              <span class="dim-price-tag" id="price-curtain-total">$722 drapes</span>
-            </div>
-          </div>
-          <input type="range" id="slider-curtain-length" class="dim-range-slider" min="4.0" max="8.0" step="0.5" value="6.5" />
-        </div>
-
-        <!-- Chandelier Count Slider -->
-        <div class="dim-slider-item">
-          <div class="dim-slider-header">
-            <span class="dim-slider-name">✨ Chandeliers Count</span>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <span class="dim-val-pill" id="val-chandelier-count">5 Jhumer</span>
-              <span class="dim-price-tag" id="price-chandelier-unit">$450 / unit</span>
-            </div>
-          </div>
-          <input type="range" id="slider-chandelier-count" class="dim-range-slider" min="1" max="8" step="1" value="5" />
-        </div>
-
-        <!-- Walkway Width Slider -->
-        <div class="dim-slider-item">
-          <div class="dim-slider-header">
-            <span class="dim-slider-name">🚶 Walkway Width</span>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <span class="dim-val-pill" id="val-walkway-width">4.0m</span>
-              <span class="dim-price-tag" id="price-walkway-total">$7,040 runner</span>
-            </div>
-          </div>
-          <input type="range" id="slider-walkway-width" class="dim-range-slider" min="2.0" max="6.0" step="0.5" value="4.0" />
-        </div>
-      </div>
+    <div class="budget-tab-content drawer-body hidden" id="tab-budget-dimensions">
+      <label class="dim-slider-item"><span class="row-between"><span>Tables</span><span class="dim-val-pill" id="val-table-count"></span></span><input type="range" id="slider-table-count" min="1" max="48" step="1" value="40"></label>
+      <label class="dim-slider-item"><span class="row-between"><span>Chairs per table</span><span class="dim-val-pill" id="val-chair-count"></span></span><input type="range" id="slider-chair-count" min="2" max="20" step="1" value="10"><span class="dim-price-tag" id="price-chair-unit"></span></label>
+      <label class="dim-slider-item"><span class="row-between"><span>Table size</span><span class="dim-val-pill" id="val-table-radius"></span></span><input type="range" id="slider-table-radius" min="0.65" max="2.8" step="0.05" value="0.9"><span class="dim-price-tag" id="price-table-unit"></span></label>
+      <label class="dim-slider-item"><span class="row-between"><span>Stage width</span><span class="dim-val-pill" id="val-stage-width"></span></span><input type="range" id="slider-stage-width" min="6.0" max="18.0" step="0.5" value="12.0"></label>
+      <label class="dim-slider-item"><span class="row-between"><span>Stage depth</span><span class="dim-val-pill" id="val-stage-depth"></span></span><input type="range" id="slider-stage-depth" min="3.0" max="8.0" step="0.5" value="6.0"><span class="dim-price-tag" id="price-stage-total"></span></label>
+      <label class="dim-slider-item"><span class="row-between"><span>Curtain height</span><span class="dim-val-pill" id="val-curtain-length"></span></span><input type="range" id="slider-curtain-length" min="4.0" max="8.0" step="0.5" value="6.5"><span class="dim-price-tag" id="price-curtain-total"></span></label>
+      <label class="dim-slider-item"><span class="row-between"><span>Chandeliers</span><span class="dim-val-pill" id="val-chandelier-count"></span></span><input type="range" id="slider-chandelier-count" min="1" max="8" step="1" value="5"><span class="dim-price-tag" id="price-chandelier-unit"></span></label>
+      <label class="dim-slider-item"><span class="row-between"><span>Aisle width</span><span class="dim-val-pill" id="val-walkway-width"></span></span><input type="range" id="slider-walkway-width" min="2.0" max="6.0" step="0.5" value="4.0"><span class="dim-price-tag" id="price-walkway-total"></span></label>
     </div>
 
-    <!-- TAB 3: Item Database & Dynamic Pricing Catalog -->
-    <div class="budget-tab-content hidden" id="tab-budget-catalog">
-      <span class="hero-label">📦 ITEM DATABASE & FORMULA SPECIFICATIONS</span>
-      <div id="catalog-items-container" class="budget-categories-list">
-        <!-- Dynamically rendered item database cards -->
-      </div>
+    <div class="budget-tab-content drawer-body hidden" id="tab-budget-catalog">
+      <div id="catalog-items-container"></div>
     </div>
 
-    <!-- TAB 4: Live Itemized Quote & Receipt -->
-    <div class="budget-tab-content hidden" id="tab-budget-quote">
-      <div class="budget-quick-actions">
-        <button id="btn-copy-budget-quote" class="btn btn-xs btn-secondary">
-          📋 Copy Itemized Quote
-        </button>
-        <button id="btn-export-quote-json" class="btn btn-xs btn-secondary">
-          💾 Download JSON
-        </button>
+    <div class="budget-tab-content drawer-body hidden" id="tab-budget-quote">
+      <div class="field-row">
+        <button id="btn-copy-budget-quote" class="btn btn-outline">Copy quote</button>
+        <button id="btn-export-quote-json" class="btn btn-outline">Download JSON</button>
       </div>
-
       <div class="receipt-table-wrapper">
         <table class="receipt-table" id="receipt-table">
-          <thead>
-            <tr>
-              <th>Item</th>
-              <th>Dimensions & Specs</th>
-              <th class="receipt-num">Rate</th>
-              <th class="receipt-num">Qty</th>
-              <th class="receipt-num">Subtotal</th>
-            </tr>
-          </thead>
-          <tbody id="receipt-table-body">
-            <!-- Populated dynamically -->
-          </tbody>
-          <tfoot id="receipt-table-foot">
-            <!-- Populated dynamically -->
-          </tfoot>
+          <thead><tr><th>Item</th><th>Details</th><th class="receipt-num">Rate</th><th class="receipt-num">Qty</th><th class="receipt-num">Subtotal</th></tr></thead>
+          <tbody id="receipt-table-body"></tbody>
+          <tfoot id="receipt-table-foot"></tfoot>
         </table>
       </div>
+      <p class="note" id="receipt-note"></p>
     </div>
   </div>
 
-  <!-- Bottom Conversational AI Prompt Dock -->
+  <!-- Selected item -->
+  <div id="item-bar" class="item-bar panel hidden" role="toolbar" aria-label="Selected item">
+    <div class="item-bar-info"><strong id="item-bar-name"></strong> <span id="item-bar-price" class="note"></span><div id="item-bar-note" class="note"></div></div>
+    <div id="item-bar-colors" class="color-palette"></div>
+    <div class="item-bar-actions">
+      <button class="btn btn-quiet btn-icon" data-item-act="left" title="Turn left (Shift+R)" aria-label="Turn left"><svg class="i"><use href="#i-turn-left"/></svg></button>
+      <button class="btn btn-quiet btn-icon" data-item-act="right" title="Turn right (R)" aria-label="Turn right"><svg class="i"><use href="#i-turn-right"/></svg></button>
+      <button class="btn btn-quiet btn-icon" data-item-act="copy" title="Copy (Ctrl+D)" aria-label="Copy"><svg class="i"><use href="#i-copy"/></svg></button>
+      <button class="btn btn-quiet btn-icon" data-item-act="lock" id="item-bar-lock" title="Lock in place; the budget will not touch it" aria-label="Lock"><svg class="i"><use href="#i-lock"/></svg></button>
+      <button class="btn btn-quiet btn-icon danger" data-item-act="delete" title="Delete (Del)" aria-label="Delete"><svg class="i"><use href="#i-trash"/></svg></button>
+      <button class="btn-close" data-item-act="close" aria-label="Done"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+  </div>
+
+  <!-- Prompt box -->
   <div class="ai-prompt-dock">
-    <!-- Quick Voice / Edit Suggestion Chips -->
-    <div class="prompt-chips-bar">
-      <span class="chips-title">Quick Edits:</span>
-      <button class="chip" id="chip-color-templates" style="background: rgba(212, 175, 55, 0.22); border-color: var(--accent-gold); color: var(--accent-gold-light); font-weight: 600;">
-        🎨 AI Color Harmony Templates
-      </button>
-      <button class="chip" style="background: rgba(184, 134, 11, 0.2); border-color: var(--accent-gold); color: var(--accent-gold-light); font-weight: 600;" data-edit="500 guests royal wedding reception with 12000 dollar budget, optimize sitting and fabrics">
-        500 Guests: Royal Reception ($12k Budget)
-      </button>
-      <button class="chip" data-edit="Grand opulent Neoclassical wedding banquet hall 40m L x 30m W x 8m H with 40 banquet tables, 400 gold chiavari chairs, stage, and chandeliers">
-        🏛️ Neoclassical Banquet Hall
-      </button>
-      <button class="chip" data-edit="change curtains to emerald green">
-        🟢 Curtains: Emerald
-      </button>
-      <button class="chip" data-edit="change tablecloth to black velvet with gold chairs">
-        🖤 Black & Gold Tables
-      </button>
-      <button class="chip" data-edit="change chandeliers to modern gold rings design">
-        💫 Ring Chandeliers
-      </button>
-      <button class="chip" data-edit="change floor to dark polished walnut wood">
-        🪵 Dark Wood Floor
-      </button>
-      <button class="chip" style="background: rgba(34, 197, 94, 0.2); border-color: rgba(34, 197, 94, 0.5); color: #86efac;" data-edit="mera budget 12000 dollar hai table ki dimension choti karke budget me adjust karo">
-        💰 Fit in $12k Budget
-      </button>
-      <button class="chip" style="background: rgba(251, 191, 36, 0.2); border-color: rgba(251, 191, 36, 0.5); color: #fde047;" data-edit="budget kam hai 8000 dollar me pura scene optimize karo">
-        🛡️ Economy: $8,000 Budget
-      </button>
-      <button class="chip" style="background: rgba(168, 85, 247, 0.2); border-color: rgba(168, 85, 247, 0.5); color: #d8b4fe;" data-edit="my budget is $25,000 upgrade tables to imperial size with gold chandeliers">
-        💎 Luxury: $25k Upgrade
-      </button>
+    <div id="ai-action-toast" class="ai-action-toast hidden" role="status"><span id="toast-message"></span><button id="toast-undo" class="hidden">Undo</button></div>
+    <div class="ideas">
+      <div class="ideas-group" id="room-ideas"></div>
+      <div id="ai-suggestions-list" class="ideas-group"></div>
     </div>
-
-    <!-- 💡 Dynamic Proactive AI Suggestions Bar -->
-    <div id="ai-suggestions-container" class="ai-suggestions-container">
-      <div class="suggestions-header">
-        <span class="suggestions-tag">✨ AI PROACTIVE DESIGN & SPATIAL SUGGESTIONS</span>
-        <span class="suggestions-hint">Click any suggestion to instantly apply changes to 3D Scene & Live JSON</span>
-      </div>
-      <div id="ai-suggestions-list" class="ai-suggestions-list">
-        <!-- Dynamically rendered suggestion chips -->
-      </div>
-    </div>
-
-    <!-- Main Prompt Input Box -->
     <div class="prompt-input-container">
-      <div class="sparkle-icon">✨</div>
-      <textarea id="ai-prompt-input" rows="2" placeholder="Type ANY instruction in English/Hindi (e.g. 'curtains ko emerald green kar do aur stage thoda aage move karo', 'make royal gold chairs with crimson velvet', 'radial layout for tables')..."></textarea>
-      <button id="btn-generate-3d" class="btn-ai-generate">
-        <span class="btn-icon">⚡</span>
-        <span class="btn-text">Apply Prompt</span>
-      </button>
-    </div>
-
-    <!-- AI Notification Toast / Action Feedback -->
-    <div id="ai-action-toast" class="ai-action-toast hidden">
-      <span class="toast-icon">⚡</span>
-      <span id="toast-message">AI Applied: Curtains changed to Emerald Green</span>
+      <textarea id="ai-prompt-input" rows="1" aria-label="Describe a change" placeholder="Try “curtains ko green karo”"></textarea>
+      <button id="btn-voice" class="btn-voice hidden" title="Speak (your browser turns speech into text)" aria-label="Speak"><svg class="i"><use href="#i-mic"/></svg></button>
+      <button id="btn-generate-3d" class="btn-send" title="Apply (Enter)" aria-label="Apply change"><svg class="i"><use href="#i-send"/></svg></button>
     </div>
   </div>
 
-  <!-- Generating HUD Animation Overlay -->
-  <div id="generating-hud" class="generating-hud hidden">
-    <div class="hud-spinner"></div>
-    <div class="hud-text">
-      <h3 id="hud-status-title">Processing Conversational Prompt...</h3>
-      <p id="hud-status-sub">Applying real-time delta updates to 3D materials and scene graph</p>
-    </div>
-    
-    <!-- Dynamic Deconstructed Node Pipeline Visualizer -->
-    <div id="hud-nodes-container" class="hud-nodes-container hidden">
-      <div class="hud-node-chip">
-        <span class="node-icon">🎯</span>
-        <span class="node-label">Target:</span>
-        <strong id="hud-node-target-val">-</strong>
-      </div>
-      <div class="hud-node-chip">
-        <span class="node-icon">🏛️</span>
-        <span class="node-label">Style:</span>
-        <strong id="hud-node-style-val">-</strong>
-      </div>
-      <div class="hud-node-chip">
-        <span class="node-icon">🎨</span>
-        <span class="node-label">Materials:</span>
-        <strong id="hud-node-mat-val">-</strong>
-      </div>
-      <div class="hud-node-chip">
-        <span class="node-icon">📐</span>
-        <span class="node-label">Geometry:</span>
-        <strong id="hud-node-geom-val">-</strong>
-      </div>
-    </div>
-
-    <div id="hud-assembled-preview" class="hud-assembled-preview hidden">
-      <span class="badge-mini">⚡ SYNTHESIZED TRELLIS PROMPT</span>
-      <p id="hud-assembled-text">-</p>
-    </div>
-
-    <div class="hud-progress-bar">
-      <div class="hud-progress-fill" id="hud-progress-fill"></div>
-    </div>
+  <!-- Working -->
+  <div id="generating-hud" class="generating-hud panel hidden" role="status">
+    <h3 id="hud-status-title">Working on it</h3>
+    <p id="hud-status-sub"></p>
+    <div class="hud-progress-bar"><div class="hud-progress-fill" id="hud-progress-fill"></div></div>
+    <dl id="hud-nodes-container" class="scene-facts hidden">
+      <dt>Object</dt><dd id="hud-node-target-val">-</dd>
+      <dt>Style</dt><dd id="hud-node-style-val">-</dd>
+      <dt>Materials</dt><dd id="hud-node-mat-val">-</dd>
+      <dt>Shape</dt><dd id="hud-node-geom-val">-</dd>
+    </dl>
+    <div id="hud-assembled-preview" class="note hidden"><p id="hud-assembled-text"></p></div>
   </div>
 
-  <!-- ============================================================== -->
-  <!-- 🎯 3D OBJECT VARIANT PICKER POPUP (Click-to-Customize Panel)   -->
-  <!-- ============================================================== -->
-  <div id="variant-picker-panel" class="variant-picker-panel hidden" role="dialog" aria-modal="true" aria-label="Item Variant Picker">
-    <!-- Glow halo -->
-    <div class="vp-glow"></div>
-
-    <!-- Header -->
-    <div class="vp-header">
-      <div class="vp-title-row">
-        <span class="vp-icon" id="vp-icon">🍽️</span>
-        <div>
-          <h3 class="vp-title" id="vp-item-name">Round Banquet Table</h3>
-          <span class="vp-category-badge" id="vp-category">TABLES</span>
-        </div>
-      </div>
-      <button class="vp-close-btn" id="vp-close-btn" title="Close">✕</button>
+  <!-- Click an item in the hall to change it -->
+  <div id="variant-picker-panel" class="drawer panel hidden" role="dialog" aria-label="Change this item">
+    <div class="drawer-header">
+      <h3 id="vp-item-name">Item</h3>
+      <button class="btn-close" id="vp-close-btn" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
     </div>
-
-    <!-- Live Price Badge -->
     <div class="vp-price-row">
-      <div class="vp-price-info">
-        <span class="vp-price-label">Unit Price</span>
-        <span class="vp-price-value" id="vp-unit-price">$0</span>
-      </div>
-      <div class="vp-price-info">
-        <span class="vp-price-label">Total Impact</span>
-        <span class="vp-price-value" id="vp-total-impact" style="color: #d4af37;">$0</span>
-      </div>
+      <div><span class="note">Each</span><strong id="vp-unit-price">$0</strong></div>
+      <div><span class="note">In this hall</span><strong id="vp-total-impact">$0</strong></div>
     </div>
-
-    <!-- Category Sub-Tabs Row (Optional filters) -->
     <div class="vp-tabs-row" id="vp-tabs-row"></div>
-
-    <!-- Scrollable Variant Options & 3D Cards Grid -->
-    <div class="vp-options-scroll" id="vp-options-container">
-      <div class="vp-3d-cards-grid" id="vp-3d-cards-grid"></div>
-    </div>
-
-    <!-- Footer Actions -->
+    <div class="drawer-body" id="vp-options-container"></div>
     <div class="vp-footer">
-      <div class="vp-footer-status">
-        <span class="vp-live-badge">⚡ Live 3D &amp; Budget Synced</span>
-        <button id="vp-revert-btn" class="vp-revert-btn hidden" title="Revert to original state">↩ Revert</button>
-      </div>
-      <button class="vp-apply-btn" id="vp-apply-btn">
-        <span>Done (Keep Selection)</span>
-      </button>
+      <button id="vp-remove-btn" class="btn btn-quiet danger">Remove</button>
+      <button id="vp-revert-btn" class="btn btn-outline hidden">Undo</button>
+      <button class="btn btn-primary" id="vp-apply-btn">Keep this</button>
     </div>
   </div>
+  <div id="vp-hover-tooltip" class="vp-hover-tooltip hidden"><span id="vp-hover-tooltip-text"></span></div>
 
-  <!-- 🎨 AI Color Templates & Harmony Modal -->
-  <div id="color-templates-modal" class="ct-modal hidden">
+  <!-- Colour themes -->
+  <div id="color-templates-modal" class="ct-modal hidden" role="dialog" aria-modal="true" aria-label="Colour themes">
     <div class="ct-modal-backdrop" id="ct-modal-backdrop"></div>
-    <div class="ct-modal-content">
-      <div class="ct-modal-header">
-        <div class="ct-header-left">
-          <div class="ct-icon-badge">🎨</div>
-          <div>
-            <h3 class="ct-modal-title">AI Aesthetic Color Templates</h3>
-            <p class="ct-modal-subtitle">Curated event design palettes tuned for aesthetic synergy &amp; budget harmony</p>
-          </div>
-        </div>
-        <button class="ct-close-btn" id="ct-close-btn" title="Close">✕</button>
+    <div class="ct-modal-content panel">
+      <div class="drawer-header">
+        <h3>Colour themes</h3>
+        <button class="btn-close" id="ct-close-btn" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
       </div>
-
-      <!-- Current Scene Harmony Meter -->
       <div class="ct-harmony-banner">
-        <div class="ct-meter-left">
-          <span class="ct-meter-label">CURRENT VENUE AESTHETIC HARMONY</span>
-          <div class="ct-meter-value-row">
-            <span class="ct-meter-score" id="ct-harmony-score">96%</span>
-            <span class="ct-meter-verdict" id="ct-harmony-verdict">Harmonious &amp; Balanced</span>
-          </div>
-        </div>
-        <div class="ct-meter-right">
-          <div class="ct-meter-bar-track">
-            <div class="ct-meter-bar-fill" id="ct-harmony-bar-fill" style="width: 96%;"></div>
-          </div>
-          <span class="ct-meter-tip" id="ct-harmony-tip">Colors across tablecloths, chairs, curtains and flowers are synchronized.</span>
-        </div>
+        <span>Colours in the hall now match <strong id="ct-harmony-score">96%</strong> <span id="ct-harmony-verdict"></span></span>
+        <div class="meter-bar-bg"><div class="meter-bar-fill" id="ct-harmony-bar-fill"></div></div>
+        <span class="note" id="ct-harmony-tip"></span>
       </div>
-
-      <!-- Template Grid -->
-      <div class="ct-grid" id="ct-templates-grid">
-        <!-- Rendered dynamically by app.js -->
-      </div>
+      <div class="ct-grid" id="ct-templates-grid"></div>
     </div>
   </div>
 
-  <script src="app.js?v=6.4"></script>
+  <div id="ai-global-toast" class="ai-global-toast panel hidden" role="status">
+    <strong id="toast-title"></strong>
+    <span id="toast-msg"></span>
+  </div>
 
+  <!-- New room / your designs -->
+  <dialog id="designs-modal" class="designs-modal" aria-labelledby="designs-title">
+    <div class="drawer-header"><h3 id="designs-title">What are you designing?</h3><button id="designs-close" class="btn-close" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button></div>
+    <div class="drawer-body">
+      <div id="room-cards" class="room-cards"></div>
+      <section class="custom-section" id="mount-account-designs"></section>
+      <section class="custom-section"><h4 class="section-title">Your designs</h4><div id="design-list" class="item-list"></div><p class="note">Designs are kept in this browser. Use Share to move one to another device.</p></section>
+    </div>
+  </dialog>
+
+  <div id="print-sheet"></div>
+
+  <script src="models.js?v=10"></script>
+  <script src="furniture.js?v=11"></script>
+  <script src="rooms.js?v=11"></script>
+  <script src="budget.js?v=10"></script>
+  <script src="app.js?v=11"></script>
+  <script src="commands.js?v=10"></script>
+  <script src="studio.js?v=11"></script>
+  <script src="compare.js?v=1"></script>
+  <script src="walk.js?v=1"></script>
+  <script src="shape.js?v=1"></script>
+  <script src="facts.js?v=1"></script>
+  <script src="tools.js?v=1"></script>
+  <script src="palette.js?v=1"></script>
+  <script src="rates.js?v=1"></script>
+  <script src="materials.js?v=1"></script>
+  <script src="account.js?v=2"></script>
+  <script src="planread.js?v=2"></script>
+  <script src="planwords.js?v=2"></script>
+  <script src="planscreen.js?v=2"></script>
+  <script src="home.js?v=2"></script>
+  <script src="language.js?v=2"></script>
 </body>
 </html>
