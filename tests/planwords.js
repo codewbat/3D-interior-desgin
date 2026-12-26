@@ -11,7 +11,20 @@ test('sizes with letters for digits', () => [
   ['3500 X 3100', '3500 X 3100'], ['35O0 x 31OO', '3500 X 3100'], ['1000X 2100', '1000 X 2100'], ['~ 1900 X 1100', '1900 X 1100'], ['3000 X 310g', '3000 X 3100'], ['1200 K 2400', '1200 X 2400'],
   ["12'-0\" x 10'-6\"", "12'-0\" X 10'-6\""], ["13-0\" x 12'-0", "13'-0\" X 12'-0\""], ["12' X 10'", "12'-0\" X 10'-0\""], ['3.5m x 3,10 m', '3.5 m X 3.10 m']
 ].forEach(([s, want]) => assert.strictEqual(said(s), want, s)));
-test('sizes with a digit too many or too few are dropped', () => ['3000 X 310', '3000 X 31', '99999 X 3100', "12'-14\" x 10'", '13-0 x 12-0'].forEach(s => assert.strictEqual(said(s), null, s)));
+test('sizes with a digit too many or too few are dropped', () => ['3000 X 310', '3000 X 31', '99999 X 3100', "12'-14\" x 10'", '99 x 98', "0' x 10'"].forEach(s => assert.strictEqual(said(s), null, s)));
+test('marks in all their forms, lost or misread', () => [
+  ["17' 6\" x 11'", "17'-6\" X 11'-0\""], ['17’6” x 11’', "17'-6\" X 11'-0\""], ["17'6 X 11", "17'-6\" X 11'-0\""], ['17-6 x 11-0', "17'-6\" X 11'-0\""], ['17″ 6" x 11°', "17'-6\" X 11'-0\""], ["11'' X10", "11'-0\" X 10'-0\""], ["25' X45", "25'-0\" X 45'-0\""], ['12° X 10°', "12'-0\" X 10'-0\""],
+  ['76" X7', "7'-6\" X 7'-0\""], ['176" x 11°', "17'-6\" X 11'-0\""], ["12' by 10'", "12'-0\" X 10'-0\""], ["12' INTO 10'", "12'-0\" X 10'-0\""], ['7X4', '7 X 4'], ['17.6 x 11', '17.6 X 11'], ['17.6 INTO 11', '17.6 X 11'], ['3500 INTO 3100', '3500 X 3100']
+].forEach(([s, want]) => assert.strictEqual(said(s), want, s)));
+test('the program reads the digits, the picture shows the marks', () => {
+  [['176" x 11°', `DD'D"DDD'`, `17'6"x11'`], ['76" X7', `D'D"DD'`, `7'6"X7'`], ['4X7', "D'DD'", "4'X7'"]].forEach(([raw, form, want]) => assert.strictEqual(PW.join(raw, form), want, raw));
+  [['1776" x 11', `DD'D"DDD'`], ['4X7', 'DDD'], ['KITCHEN', "DDDDDDD'"], ['3.5 x 3.1', "D.D'"], ['', "D'"], [null, undefined]].forEach(([raw, form]) => assert.strictEqual(PW.join(raw, form), null, String(raw)));
+});
+test('7 X 4 is in feet when the rest of the plan is', () => {
+  const at = (s, y, more) => ({ s, kind: 'size', sure: 90, x: 100, y, w: 60, h: 16, H: 16, up: false, ...more }), loose = at('7 X 4', 100, { loose: true });
+  assert.deepStrictEqual(PW.proven([loose, at("12'-0\" X 10'-0\"", 300)]).map(o => o.s), ["7'-0\" X 4'-0\"", "12'-0\" X 10'-0\""]); assert.deepStrictEqual(PW.proven([loose]), []);
+});
+test('which bedroom is the main one', () => { assert.strictEqual(said('M. BED ROOM'), 'MASTER BEDROOM'); assert.strictEqual(said('C. BED ROOM'), 'BED ROOM'); });
 test('room words with mistakes', () => [
   ['BEDR0OM', 'BEDROOM'], ['BEDROQM', 'BEDROOM'], ['KITCHEM', 'KITCHEN'], ['LIV1NG HALL', 'LIVING HALL'], ['T0ILET', 'TOILET'], ['W.C.', 'WC'], ['WC', 'WC'], ['P00JA', 'POOJA'], ['UTIL1TY', 'UTILITY'], ['WASH', 'WASH'], ['LIVING / DINING', 'LIVING DINING'], ['BEDROOM 2', 'BEDROOM 2'], ['BED OM', 'BEDROOM']
 ].forEach(([s, want]) => assert.strictEqual(said(s), want, s)));
@@ -44,6 +57,11 @@ test('pieces of one line at two levels are one place, the room beside it is anot
   bar(g, 53, 100, 56, 116, 100); bar(g, 53, 100, 62, 103, 100); // one letter is lighter
   const p = PW.places([...PW.look(g, W, H, 60), ...PW.look(g, W, H, 130)]);
   assert.deepStrictEqual(p.map(o => o.box).sort((a, b) => a[0] - b[0]), [[40, 100, 88, 116], [140, 100, 188, 116]]);
+});
+test('small marks belong to the line, also the last one', () => {
+  const g = page(), tick = x => bar(g, x, 100, x + 2, 106);
+  [60, 73, 95, 108].forEach(x => letter(g, x, 100)); tick(86); tick(121); tick(125); // DD'DD"
+  const [l] = PW.look(g, W, H, 90); assert.strictEqual(l.form, `DD'DD"`); assert.strictEqual(l.box[2], 127);
 });
 test('an empty page has no lines', () => assert.deepStrictEqual(PW.look(page(), W, H, 100), []));
 console.log(`${passed} passed, ${failed} failed`);

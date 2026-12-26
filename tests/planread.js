@@ -224,5 +224,18 @@ test('misread sizes do not spoil the scale', () => {
   [['LIVING ROOM', '5830 X 7770', 3, 3.6], ['BEDROOM', '3830 X 3830', 8.2, 2.4], ['KITCHEN', '9830 X 3830', 8.2, 6.6]].forEach(([n, z, x, y]) => { g.text(n, X(x), Y(y)); g.text(z, X(x), Y(y) + 18, 12); });
   const d = read(g); near(d.scale.x, K, 1.6); near(d.scale.y, K, 1.6);
 });
+
+// ---- slanted walls: seen, not read, said
+const cornerOff = () => { const g = board(1000, 800), wall = (x0, y0, x1, y1) => g.rect(x0, y0, x1, y1, 20); wall(100, 100, 900, 120); wall(100, 100, 120, 700); wall(100, 680, 600, 700); wall(880, 100, 900, 400); wall(400, 100, 420, 700); g.line(880, 392, 592, 680, 20, 20); return g; };
+test('a slanted wall is reported with its place', () => {
+  const d = read(cornerOff()); assert.ok(d.slanted && d.slanted.length === 1, JSON.stringify(d.slanted));
+  const [x0, y0, x1, y1] = d.slanted[0], [a, b] = x0 > x1 ? [[x0, y0], [x1, y1]] : [[x1, y1], [x0, y0]]; near(a[0], 885, 25); near(a[1], 405, 45); near(b[0], 605, 45); near(b[1], 685, 25);
+});
+test('straight homes have none, also with doors, thick walls and a crooked scan', () => { ['solid', 'lines', 'hatched'].forEach(style => assert.ok(!('slanted' in read(drawHome({ style }))), style)); assert.ok(!('slanted' in read(crooked(drawHome(), 1.5)))); });
+test('slanted lines go into the plan in metres', () => {
+  const p = PR.toPlan(draft({ slanted: [[100, 100, 300, 400], ['x', 1, 2, 3]] }), [{ name: 'Hall', type: 'event', at: [300, 250] }]);
+  assert.deepStrictEqual(p.slanted, [[1, 1, 3, 4]]); assert.strictEqual(p.rooms[0].type, 'event'); assert.ok(!('slanted' in PR.toPlan(draft({}), [{ name: 'Hall', type: 'event', at: [300, 250] }])));
+});
+
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

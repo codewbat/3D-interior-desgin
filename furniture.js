@@ -2,12 +2,18 @@
 // FURNITURE CATALOGUE
 // One entry per thing a user can add to any room. An entry holds everything the
 // app needs: name, group, price, size, colours, words for typed commands, and
-// the 3D builder. To add a new item, add one entry here and nothing else.
+// the 3D builder. To add a new item, add one entry here, or call
+// Furniture.add({ id: entry }) in a file of your own.
 //   price : indicative rent or purchase estimate in USD
 //   size  : [width, depth, height] in metres
 //   mount : 'wall' (back at z = 0, hung at height y) or 'ceiling'; default floor
 //   flat  : may lie under other items (rugs)
 //   extra : decoration; Economy budgets may drop it
+//   family, variant : kinds that may take each other's place, and the short name of this one
+//   options : [{ id, label, size, price }], sizes of the same model, the first is the default
+//   brands, colors2, resize: false, scales: true (the model is stretched to a new size)
+// build(color, { color2, size, option }) should draw itself at that size, so that legs
+// and arms keep their thickness. More entries come from the furniture-*.js files.
 // Builders stand on y = 0 and face +Z, like everything in models.js.
 // ============================================================================
 const Furniture = (() => {
@@ -483,13 +489,86 @@ const Furniture = (() => {
     tower_ac: item('Tower AC', 'Office', 380, [0.35, 0.35, 0.75], () => Models.acUnit(), { words: ['tower ac', 'portable ac', 'cooler'] })
   };
 
-  // Each model is built once per colour; every copy in a room shares it.
-  const cache = new Map();
-  function build(type, color) {
-    const def = ITEMS[type], key = `${type}|${color}`;
-    if (!cache.has(key)) cache.set(key, def.build(color));
-    return cache.get(key).clone();
+  // Which kinds may take each other's place, and the short name of each kind
+  const FAMILIES = {
+    sofa: { sofa_3: '3 seats', sofa_2: '2 seats', armchair: 'Single', royal_sofa: 'Royal' },
+    chair: { dining_chair: 'Dining', crossback_chair: 'Crossback', chiavari_chair: 'Chiavari', office_chair: 'Office', pouf: 'Pouf', bar_stool: 'Bar stool', bench: 'Bench' },
+    table: { coffee_table: 'Coffee', side_table: 'Side', dining_table: 'Dining, 6 seats', cafe_table: 'Cafe', study_table: 'Study', workstation: 'With screens', meeting_table: 'Round meeting', conference_table: 'Conference', banquet_set: 'Banquet, 8 chairs' },
+    bed: { bed_double: 'Double', bed_single: 'Single' },
+    tv: { wall_tv: 'On the wall', tv_unit: 'On a unit' },
+    wardrobe: { wardrobe: '4 doors' },
+    storage: { bookshelf: 'Bookshelf', sideboard: 'Sideboard', nightstand: 'Bedside table', dresser: 'Dressing table', file_cabinet: 'Filing cabinet' },
+    light: { ceiling_fan: 'Fan', ring_light: 'Ring', bar_light: 'Bar', chandelier_small: 'Chandelier' },
+    plant: { plant_fig: 'Fig', plant_monstera: 'Monstera', plant_snake: 'Snake plant' },
+    picture: { wall_art: 'Painting', mirror: 'Round mirror', wall_shelf: 'Shelves' },
+    window: { window: 'With curtains', office_window: 'Large glass' },
+    door: { door: 'Panel door' },
+    buffet: { buffet: 'Counter' },
+    backdrop: { flower_arch: 'Flower ring' }
+  };
+  Object.entries(FAMILIES).forEach(([family, kinds]) => Object.entries(kinds).forEach(([t, variant]) => Object.assign(ITEMS[t], { family, variant })));
+  Object.values(ITEMS).forEach(d => { d.scales = true; }); // these are drawn at one size only
+
+  // More entries, from the furniture-*.js files. An id that exists already keeps
+  // what the new entry does not say, so an old model can be replaced by a better one.
+  function add_(items) {
+    Object.entries(items).forEach(([id, d]) => {
+      if (!/^[a-z][a-z0-9_]{1,39}$/.test(id)) throw new Error(`Not a good item id: ${id}`);
+      const def = ITEMS[id] = { words: [], ...ITEMS[id], ...(d.build ? { scales: false } : {}), ...d };
+      // A builder may be called with a colour alone, for a picture in a list
+      if (d.build) def.build = (color, own) => d.build(color, { size: def.size, option: def.options && def.options[0] && def.options[0].id, color2: def.colors2 && def.colors2[0], ...own });
+    });
   }
 
-  return { ITEMS, build, WOODS, FABRICS };
+  const optionOf = (def, id) => (def.options || []).find(o => o.id === id) || null;
+  // The size of the chosen kind and option, before the user's own changes
+  const baseSize = it => { const d = ITEMS[it.t], o = optionOf(d, it.o); return (o && o.size) || d.size; };
+  const takesSize = type => type === 'kitchen' || (!!ITEMS[type] && ['door', 'window'].includes(ITEMS[type].family)); // these carry size: [width, height]
+  function sizeOf(it) {
+    const d = ITEMS[it.t];
+    if (!d) return [1, 1, 1.2];
+    const base = baseSize(it);
+    if (takesSize(it.t)) return it.size ? [it.size[0], base[1], it.size[1]] : base;
+    return it.dims && d.resize !== false ? it.dims : base;
+  }
+
+  // Turns an item into another kind, keeping what the new kind can also have
+  function changeKind(it, type) {
+    const d = ITEMS[type], old = ITEMS[it.t] || {};
+    if (d.colors) it.c = d.colors.includes(it.c) || (it.c !== undefined && old.colors === d.colors) ? it.c : d.colors[0]; else delete it.c;
+    if (!(d.colors2 && it.c2 !== undefined)) delete it.c2;
+    if (it.b && !(d.brands || []).includes(it.b)) delete it.b;
+    ['o', 'dims', 'size'].forEach(k => { delete it[k]; });
+    it.t = type;
+    return it;
+  }
+
+  // Each model is built once per kind, colours and size; every copy in a room shares it.
+  // Dragging a size makes many, so the ones not used for longest are let go.
+  const cache = new Map();
+  function build(type, color, opts = {}) {
+    const def = ITEMS[type], option = optionOf(def, opts.option), color2 = def.colors2 ? opts.color2 ?? def.colors2[0] : undefined;
+    const size = (opts.size || (option && option.size) || def.size).map(v => Math.round(v * 100) / 100);
+    const key = [type, color, color2, option && option.id, !def.scales && size].join('|');
+    let model = cache.get(key);
+    if (model) cache.delete(key); else model = def.build(color, { color2, size, option: option ? option.id : def.options && def.options[0] && def.options[0].id });
+    cache.set(key, model);
+    if (cache.size > 200) {
+      const [oldest, gone] = cache.entries().next().value;
+      cache.delete(oldest);
+      gone.traverse(o => { if (o.geometry) o.geometry.dispose(); }); // three.js sends it again if it is still on screen
+    }
+    const copy = model.clone();
+    if (!def.scales || size.every((v, i) => Math.abs(v - def.size[i]) < 0.006)) return copy;
+    const g = G();
+    g.add(copy);
+    g.scale.set(size[0] / def.size[0], size[2] / def.size[2], size[1] / def.size[1]);
+    return g;
+  }
+  // The model of one item of a design, with all of its own choices
+  const model = it => build(it.t, it.c, { color2: it.c2, size: sizeOf(it), option: it.o });
+
+  const family = name => Object.keys(ITEMS).filter(t => ITEMS[t].family === name);
+  const kit = { ...Models.kit, item, F, W, G, done, black, FABRICS, WOODS, RUGS };
+  return { ITEMS, build, model, add: add_, kit, sizeOf, baseSize, optionOf, takesSize, changeKind, family, WOODS, FABRICS };
 })();

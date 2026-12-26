@@ -245,6 +245,142 @@ diffuseColor.rgb *= (1.0 + (floorDice.x - 0.5) * floorJoint.z) * (1.0 - floorGap
     swap('normal_fragment_maps', /texture2D\( normalMap, vUv \)/g, 'floorPixel(normalMap, floorJoint.w)');
   }
 
+  // ------------------------------------------------------------------- walls
+  // Finishes are drawn in the wall's own colour: tile is [width, height] of the picture in
+  // metres, rough and bump the surface. Each is drawn twice with the same dice, once in
+  // colours and once as heights for the bumps. ink(light, shade): light 0 is the wall's own
+  // colour, below it darker, above it lighter; shade is the height, 0 to 1.
+  const FINISH = {
+    texture: { tile: [1.6, 1.6], bump: 0.55, draw(x, S, ink, rnd) {
+      const mark = (n, size, light, shade) => { for (let i = 0; i < n; i++) { const px = rnd() * S, py = rnd() * S, r = size * (0.5 + rnd()), a = rnd() * 3.1, up = rnd() > 0.5; x.fillStyle = ink(up ? light : -light, up ? 0.5 + shade : 0.5 - shade); wrap(S, r, px, py, (cx, cy) => { x.beginPath(); x.ellipse(cx, cy, r, r * 0.3, a, 0, 7); x.fill(); }); } };
+      mark(500, 26, 0.012, 0.09); mark(900, 9, 0.018, 0.14);
+    } },
+    brick: { tile: [0.96, 0.64], bump: 1.5, draw(x, S, ink, rnd) {
+      x.fillStyle = ink(0.55, 0.15); x.fillRect(0, 0, S, S);
+      const w = S / 4, h = S / 8, gap = S * 0.011;
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 4; c++) {
+        const left = c * w + (r % 2 ? w / 2 : 0), light = (rnd() - 0.55) * 0.22, tall = 0.7 + rnd() * 0.2;
+        [left, left - S].forEach(px => { x.fillStyle = ink(light, tall); x.beginPath(); x.rect(px + gap, r * h + gap, w - gap * 2, h - gap * 2); x.fill(); });
+        for (let i = 0; i < 26; i++) { const px = left + gap * 2 + rnd() * (w - gap * 4), py = r * h + gap * 2 + rnd() * (h - gap * 4), s = 1 + rnd() * 3; x.fillStyle = ink(light + (rnd() - 0.5) * 0.12, tall - 0.12); x.fillRect(px % S, py, s, s); }
+      }
+    } },
+    stripes: { tile: [0.4, 0.4], bump: 0.15, draw(x, S, ink) {
+      [[0, 0.5, 0], [0.5, 0.5, 0.2], [0.5, 0.012, -0.14], [0.988, 0.012, -0.14]].forEach(([from, wide, light]) => { x.fillStyle = ink(light, 0.5 + light); x.fillRect(from * S, 0, wide * S + 0.5, S); });
+    } },
+    damask: { tile: [0.62, 0.86], bump: 0.35, draw(x, S, ink) {
+      const leaf = (px, py, angle, len, wide) => { x.save(); x.translate(px, py); x.rotate(angle); x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(wide, -len * 0.3, wide * 0.7, -len * 0.8, 0, -len); x.bezierCurveTo(-wide * 0.7, -len * 0.8, -wide, -len * 0.3, 0, 0); x.fill(); x.restore(); };
+      const motif = (px, py) => {
+        const k = S / 512;
+        x.fillStyle = ink(0.24, 0.8);
+        [[0, 118, 30], [0.42, 100, 24], [-0.42, 100, 24], [0.92, 80, 20], [-0.92, 80, 20], [1.6, 62, 16], [-1.6, 62, 16], [2.35, 74, 17], [-2.35, 74, 17], [Math.PI, 104, 22]].forEach(([a, len, wide]) => leaf(px + Math.sin(a) * 13 * k, py - Math.cos(a) * 13 * k, a, len * k, wide * k));
+        x.strokeStyle = ink(0.24, 0.8); x.lineWidth = 5 * k;
+        [-1, 1].forEach(s => { x.beginPath(); x.moveTo(px, py + 118 * k); x.bezierCurveTo(px + s * 120 * k, py + 96 * k, px + s * 128 * k, py - 30 * k, px + s * 74 * k, py - 96 * k); x.stroke(); });
+        x.fillStyle = ink(0, 0.4);
+        [[0, 70, 9], [0.42, 58, 7], [-0.42, 58, 7], [Math.PI, 62, 7]].forEach(([a, len, wide]) => leaf(px + Math.sin(a) * 28 * k, py - Math.cos(a) * 28 * k, a, len * k, wide * k));
+      };
+      [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]].forEach(([u, v]) => motif(u * S, v * S));
+    } },
+    leaves: { tile: [0.8, 0.8], bump: 0.25, draw(x, S, ink, rnd) {
+      for (let i = 0; i < 34; i++) {
+        const px = rnd() * S, py = rnd() * S, turn = rnd() * 6.3, len = S * (0.09 + rnd() * 0.05), light = [0.22, 0.3, -0.13][i % 3];
+        wrap(S, len * 1.7, px, py, (cx, cy) => {
+          x.save(); x.translate(cx, cy); x.rotate(turn);
+          x.strokeStyle = x.fillStyle = ink(light, 0.75); x.lineWidth = S * 0.005;
+          x.beginPath(); x.moveTo(0, len); x.quadraticCurveTo(len * 0.2, 0, 0, -len); x.stroke();
+          for (let k = -2; k <= 2; k++) [-1, 1].forEach(s => { const y = -k * len * 0.36; x.beginPath(); x.moveTo(0, y); x.quadraticCurveTo(s * len * 0.34, y - len * 0.36, s * len * 0.5, y - len * 0.3); x.quadraticCurveTo(s * len * 0.36, y - len * 0.02, 0, y); x.fill(); });
+          x.restore();
+        });
+      }
+    } },
+    geometric: { tile: [0.5, 0.5], bump: 0.25, draw(x, S, ink) {
+      x.strokeStyle = ink(0.3, 0.85); x.lineWidth = S * 0.014;
+      const h = S / 2, ring = (cx, cy, r) => { x.beginPath(); for (let i = 0; i <= 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2; x.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); } x.stroke(); };
+      [[0, 0], [h, h], [S, 0], [0, S], [S, S]].forEach(([cx, cy]) => { ring(cx, cy, h * 0.76); ring(cx, cy, h * 0.6); });
+      x.beginPath(); [[0, h], [h, 0], [S, h], [h, S], [0, h]].forEach(([cx, cy]) => x.lineTo(cx, cy)); x.stroke();
+    } }
+  };
+  // Draws something again on the other side where it runs over the edge, so the picture repeats
+  function wrap(S, r, px, py, draw) { [-S, 0, S].forEach(dx => [-S, 0, S].forEach(dy => { if (px + dx > -r && px + dx < S + r && py + dy > -r && py + dy < S + r) draw(px + dx, py + dy); })); }
+
+  function drawFinish(kind, ink) {
+    const [c, x] = canvas(SIZE / 2);
+    x.fillStyle = ink(0, 0.5);
+    x.fillRect(0, 0, c.width, c.height);
+    FINISH[kind].draw(x, c.width, ink, Models.kit.seeded(23));
+    return c;
+  }
+  const inkOf = color => { const rgb = [color >> 16 & 255, color >> 8 & 255, color & 255], dark = Math.max(...rgb) < 90; return light => { const k = light > 0 && dark ? light * 0.7 : light; return `rgb(${rgb.map(v => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k))})`; }; };
+
+  // From a picture of heights to the directions a surface faces
+  function bumpsOf(kind) {
+    const source = drawFinish(kind, (light, shade) => `rgb(${[shade, shade, shade].map(v => Math.round(clamp(v, 0, 1) * 255))})`), S = source.width;
+    const px = source.getContext('2d').getImageData(0, 0, S, S).data, [c, x] = canvas(S), image = x.createImageData(S, S), at = (i, j) => px[((j + S) % S * S + (i + S) % S) * 4] / 255;
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+      const dx = (at(i - 1, j) - at(i + 1, j)) * 2, dy = (at(i, j + 1) - at(i, j - 1)) * 2, n = Math.hypot(dx, dy, 1), k = (j * S + i) * 4;
+      image.data[k] = (dx / n * 0.5 + 0.5) * 255; image.data[k + 1] = (dy / n * 0.5 + 0.5) * 255; image.data[k + 2] = (1 / n * 0.5 + 0.5) * 255; image.data[k + 3] = 255;
+    }
+    x.putImageData(image, 0, 0);
+    return c;
+  }
+
+  function wallTexture(c, encoding) {
+    const t = texture('255,255,255', 1, encoding);
+    t.image = c;
+    return t;
+  }
+  const bumps = new Map(), papers = new Map(); // drawn pictures; the last 24 colours are kept
+  function finishMaterial(kind, color, roughness) {
+    if (!bumps.has(kind)) bumps.set(kind, wallTexture(bumpsOf(kind), THREE.LinearEncoding));
+    const key = `${kind}|${color}`;
+    if (!papers.has(key)) {
+      papers.set(key, wallTexture(drawFinish(kind, inkOf(color)), THREE.sRGBEncoding));
+      if (papers.size > 24) { const [oldest, gone] = papers.entries().next().value; papers.delete(oldest); gone.dispose(); }
+    }
+    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, map: papers.get(key), normalMap: bumps.get(kind), roughness: kind === 'brick' ? 0.95 : roughness });
+    m.normalScale.set(FINISH[kind].bump, FINISH[kind].bump);
+    return m;
+  }
+
+  // Frames of moulding on a painted wall: a rail, low panels under it and high ones above
+  // Its edge is drawn a little darker, so the frames show from across the room
+  function panelling(length, height, color) {
+    const g = new THREE.Group(), n = Math.max(1, Math.round(length / 1.05)), wide = length / n, rail = Math.min(0.95, height * 0.36), gap = 0.11, t = 0.045, deep = 0.011, ink = inkOf(color);
+    const [face, edge] = [0.1, -0.24].map(light => new THREE.MeshStandardMaterial({ color: new THREE.Color(ink(light)).getHex(), roughness: 0.55 }));
+    const strip = (x, y, w, h) => [[face, 0, deep], [edge, 0.014, 0.005]].forEach(([material, more, thick]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w + more * 2, h + more * 2, thick), material); m.position.set(x, y - height / 2, thick / 2); g.add(m); });
+    strip(0, rail, length, 0.05);
+    strip(0, height - 0.05, length, 0.09);
+    for (let i = 0; i < n; i++) {
+      const x = -length / 2 + wide * (i + 0.5), w = wide - gap * 2;
+      if (w > 0.12) [[0.2, rail - gap], [rail + gap, height - 0.24]].forEach(([a, b]) => { if (b - a < 0.15) return; strip(x, a, w, t); strip(x, b, w, t); [-1, 1].forEach(s => strip(x + s * (w - t) / 2, (a + b) / 2, t, b - a)); });
+    }
+    return Models.bake(g);
+  }
+
+  // A wall of this size, its middle at 0, 0, 0 and its front to +z
+  function wall(color, finish, length, height, roughness) {
+    const g = new THREE.Group(), plane = new THREE.PlaneGeometry(length, height), drawn = FINISH[finish];
+    if (drawn) { const uv = plane.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - 0.5) * length / drawn.tile[0], uv.getY(i) * height / drawn.tile[1]); }
+    const material = drawn ? finishMaterial(finish, color, roughness) : new THREE.MeshStandardMaterial({ color, roughness: finish === 'panelling' ? 0.6 : roughness });
+    g.add(new THREE.Mesh(plane, material));
+    if (finish === 'panelling') g.add(panelling(length, height, color));
+    return g;
+  }
+  // A small picture of a finish, for its button
+  const swatches = new Map();
+  function swatch(finish, color) {
+    const key = `${finish}|${color}`;
+    if (!swatches.has(key)) {
+      const [c, x] = canvas(120), ink = inkOf(color);
+      if (FINISH[finish]) x.drawImage(drawFinish(finish, ink), 0, 0, 120, 120); else {
+        x.fillStyle = ink(0); x.fillRect(0, 0, 120, 120);
+        if (finish === 'panelling') [[14, 12, 40, 56], [66, 12, 40, 56], [14, 84, 40, 24], [66, 84, 40, 24]].forEach(([a, b, w, h]) => { x.lineWidth = 3; x.strokeStyle = ink(-0.22); x.strokeRect(a + 1, b + 1, w, h); x.strokeStyle = ink(0.4); x.strokeRect(a, b, w, h); });
+      }
+      if (swatches.size > 80) swatches.clear();
+      swatches.set(key, c.toDataURL());
+    }
+    return swatches.get(key);
+  }
+
   // ---------------------------------------------------------- texture places
   // Texture coordinates in metres, projected from the side each triangle faces. Points
   // shared by triangles facing different sides are doubled. Wood grain runs along the piece.
@@ -318,5 +454,5 @@ diffuseColor.rgb *= (1.0 + (floorDice.x - 0.5) * floorJoint.z) * (1.0 - floorGap
   // Calls fn when nothing is loading any more
   const whenReady = fn => { if (waiting) readyCalls.push(fn); else fn(); };
 
-  return { KINDS, dress, floor, floorKind, unwrap, toneCurve, forExport, whenReady, busy: () => waiting > 0 };
+  return { KINDS, dress, floor, floorKind, wall, swatch, unwrap, toneCurve, forExport, whenReady, busy: () => waiting > 0 };
 })();

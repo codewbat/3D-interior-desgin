@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Mukta covers Latin and Devanagari, so Hindi prompts look right too -->
   <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=12">
   <link rel="stylesheet" href="css/compare.css?v=1">
   <link rel="stylesheet" href="css/walk.css?v=1">
   <link rel="stylesheet" href="css/shape.css?v=1">
@@ -17,10 +17,15 @@
   <link rel="stylesheet" href="css/palette.css?v=1">
   <link rel="stylesheet" href="css/rates.css?v=1">
   <link rel="stylesheet" href="css/materials.css?v=1">
+  <link rel="stylesheet" href="css/words.css?v=1">
+  <link rel="stylesheet" href="css/itemtools.css?v=2">
   <link rel="stylesheet" href="css/account.css?v=1">
   <link rel="stylesheet" href="css/language.css?v=1">
-  <link rel="stylesheet" href="css/home.css?v=2">
-  <link rel="stylesheet" href="css/plan.css?v=2">
+  <link rel="stylesheet" href="css/home.css?v=3">
+  <link rel="stylesheet" href="css/plan.css?v=3">
+  <link rel="stylesheet" href="css/planask.css?v=1">
+  <link rel="stylesheet" href="css/start.css?v=1">
+  <link rel="stylesheet" href="css/advisor.css?v=2">
 
   <!-- Three.js and Addons -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
@@ -29,6 +34,8 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js" integrity="sha384-rGtaymDtw9nk80MOKrYMkPbGnrELAWx6L/Lxn7kG4sc4+09Aa1xll+AwI+/ZKGSz" crossorigin="anonymous"></script>
 </head>
 <body>
+  <!-- First, so the start page is there before anything else is drawn -->
+  <script src="start.js?v=1"></script>
   <!-- Icons, used with <svg class="i"><use href="#i-name"/></svg> -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
@@ -72,7 +79,7 @@
   <div id="canvas-container"></div>
 
   <header class="top-nav">
-    <button class="btn btn-quiet brand" id="btn-designs" title="Your designs and new rooms" aria-label="Your designs and new rooms">
+    <button class="btn btn-quiet brand" id="btn-designs" title="Start page" aria-label="Start page">
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 27V14.500C5 8 10 4 16 4s11 4 11 10.500V27M11 27V16c0-3.500 2-5.500 5-5.500s5 2 5 5.500v11M3 27h26"/></svg>
       <svg class="i chev"><use href="#i-chevron"/></svg>
     </button>
@@ -407,7 +414,7 @@
       <section class="custom-section">
         <div class="row-between">
           <h4 class="section-title"><label for="input-target-budget">Your budget</label></h4>
-          <span id="budget-variance-text" class="variance">Set your limit</span>
+          <span id="budget-in-words" class="note"></span>
         </div>
         <div class="target-input-row">
           <span class="curr-symbol" id="curr-symbol-label">₹</span>
@@ -416,15 +423,18 @@
         <div class="target-quick-chips" id="target-quick-chips"></div>
       </section>
 
-      <section class="custom-section">
-        <h4 class="section-title">Do not change</h4>
-        <div class="protection-chips-row" id="budget-locks"></div>
-      </section>
+      <details class="want-box" id="budget-asks" open>
+        <summary><span class="section-title">Tell us what you want</span></summary>
+        <div id="budget-questions" class="wants"></div>
+        <details class="want-more">
+          <summary>More choices</summary>
+          <div id="budget-questions-more" class="wants"></div>
+          <div class="want"><strong>Do not change</strong><div class="protection-chips-row" id="budget-locks"></div></div>
+        </details>
+      </details>
 
       <section class="custom-section">
-        <h4 class="section-title">Fit the design to your budget</h4>
-        <p class="note">You see each plan and its changes first. Nothing changes until you apply one.</p>
-        <button id="btn-run-ai-adjust" class="btn btn-primary btn-block"><span>Show plans for this budget</span></button>
+        <h4 class="section-title">Suggestions for you</h4>
         <div id="ai-tradeoff-box" class="ai-tradeoff-box hidden" aria-live="polite"><div class="tradeoff-cards-grid" id="tradeoff-cards-container"></div></div>
       </section>
 
@@ -468,10 +478,7 @@
   <!-- Selected item -->
   <div id="item-bar" class="item-bar panel hidden" role="toolbar" aria-label="Selected item">
     <div class="item-bar-info"><strong id="item-bar-name"></strong> <span id="item-bar-price" class="note"></span><div id="item-bar-note" class="note"></div></div>
-    <div id="item-bar-colors" class="color-palette"></div>
     <div class="item-bar-actions">
-      <button class="btn btn-quiet btn-icon" data-item-act="left" title="Turn left (Shift+R)" aria-label="Turn left"><svg class="i"><use href="#i-turn-left"/></svg></button>
-      <button class="btn btn-quiet btn-icon" data-item-act="right" title="Turn right (R)" aria-label="Turn right"><svg class="i"><use href="#i-turn-right"/></svg></button>
       <button class="btn btn-quiet btn-icon" data-item-act="copy" title="Copy (Ctrl+D)" aria-label="Copy"><svg class="i"><use href="#i-copy"/></svg></button>
       <button class="btn btn-quiet btn-icon" data-item-act="lock" id="item-bar-lock" title="Lock in place; the budget will not touch it" aria-label="Lock"><svg class="i"><use href="#i-lock"/></svg></button>
       <button class="btn btn-quiet btn-icon danger" data-item-act="delete" title="Delete (Del)" aria-label="Delete"><svg class="i"><use href="#i-trash"/></svg></button>
@@ -562,25 +569,35 @@
   <div id="print-sheet"></div>
 
   <script src="models.js?v=10"></script>
-  <script src="furniture.js?v=11"></script>
-  <script src="rooms.js?v=11"></script>
-  <script src="budget.js?v=10"></script>
-  <script src="app.js?v=11"></script>
-  <script src="commands.js?v=10"></script>
-  <script src="studio.js?v=11"></script>
-  <script src="compare.js?v=1"></script>
+  <script src="furniture.js?v=12"></script>
+  <script src="furniture-seating.js?v=1"></script>
+  <script src="furniture-beds.js?v=1"></script>
+  <script src="furniture-tables.js?v=1"></script>
+  <script src="furniture-openings.js?v=1"></script>
+  <script src="furniture-events.js?v=2"></script>
+  <script src="rooms.js?v=14"></script>
+  <script src="budget.js?v=14"></script>
+  <script src="app.js?v=16"></script>
+  <script src="commands.js?v=14"></script>
+  <script src="studio.js?v=17"></script>
+  <script src="compare.js?v=4"></script>
   <script src="walk.js?v=1"></script>
   <script src="shape.js?v=1"></script>
-  <script src="facts.js?v=1"></script>
+  <script src="facts.js?v=2"></script>
   <script src="tools.js?v=1"></script>
-  <script src="palette.js?v=1"></script>
-  <script src="rates.js?v=1"></script>
-  <script src="materials.js?v=1"></script>
-  <script src="account.js?v=2"></script>
-  <script src="planread.js?v=2"></script>
-  <script src="planwords.js?v=2"></script>
-  <script src="planscreen.js?v=2"></script>
-  <script src="home.js?v=2"></script>
-  <script src="language.js?v=2"></script>
+  <script src="palette.js?v=2"></script>
+  <script src="rates.js?v=3"></script>
+  <script src="master.js?v=1"></script>
+  <script src="materials.js?v=2"></script>
+  <script src="itemtools.js?v=4"></script>
+  <script src="advisor.js?v=4"></script>
+  <script src="account.js?v=3"></script>
+  <script src="planread.js?v=4"></script>
+  <script src="planwords.js?v=3"></script>
+  <script src="planask.js?v=1"></script>
+  <script src="planscreen.js?v=3"></script>
+  <script src="home.js?v=3"></script>
+  <script src="enquiry.js?v=1"></script>
+  <script src="language.js?v=8"></script>
 </body>
 </html>

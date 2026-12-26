@@ -199,7 +199,7 @@ const Palette = (() => {
     parts.forEach(part => {
       const c = colours[part.key];
       if (c == null) return;
-      if (part.key === 'wall') state.room.wallColor = c;
+      if (part.key === 'wall') setWalls(state, 'all', { c });
       else if (!part.ids) HALL_COLOURS[part.key].set(state, c);
       else state.items.forEach(it => { if (part.ids.includes(it.id) && !it.locked) it.c = c; });
     });

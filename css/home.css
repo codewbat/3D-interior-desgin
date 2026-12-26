@@ -12,6 +12,10 @@ body.at-home > :not(#canvas-container, .home-ui, .ai-global-toast, dialog, #prin
 .home-chip:hover { background: var(--accent-tint); }
 .home-chip.active { background: var(--accent); color: #fff; font-weight: 500; }
 
+.home-bar .btn { min-height: 38px; }
+.home-ui.walking > :not(.home-walk) { visibility: hidden; }
+.home-walk-room { flex: none; max-width: 32vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .home-panel { position: absolute; top: var(--gap); right: var(--gap); bottom: var(--gap); width: 340px; display: flex; flex-direction: column; overflow: hidden; outline: 0; }
 .home-head { display: flex; align-items: center; gap: 4px; padding: 10px 12px 8px; flex: none; }
 .home-head .design-name { flex: 1; min-width: 0; width: auto; padding: 4px 6px; font-size: 19px; }

@@ -21,7 +21,7 @@ let watcher = null;
 const document = { documentElement: page, querySelectorAll: () => [], getElementById: () => anything, addEventListener() {} };
 class MutationObserver { constructor(fn) { this.fn = fn; watcher = this; } observe() {} disconnect() { watcher = null; } takeRecords() { return []; } }
 const ctx = vm.createContext({ THREE: anything, document, MutationObserver, window: anything, navigator: anything, localStorage: anything, indexedDB: anything, location: anything, console, setTimeout, clearTimeout, performance, addEventListener() {}, fetch: () => new Promise(() => {}) });
-['models', 'furniture', 'rooms', 'budget', 'app', 'commands', 'language'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, `${f}.js`), 'utf8'), ctx, { filename: `${f}.js` }));
+['models', 'furniture', 'furniture-seating', 'furniture-beds', 'furniture-tables', 'furniture-openings', 'furniture-events', 'rooms', 'budget', 'app', 'commands', 'language'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, `${f}.js`), 'utf8'), ctx, { filename: `${f}.js` }));
 const run = code => vm.runInContext(code, ctx);
 
 let failed = 0, passed = 0;

@@ -23,6 +23,7 @@ function describeChanges(before, after) {
   change('Inner walls', before.innerWalls.length, after.innerWalls.length);
   if (before.innerWalls.length === after.innerWalls.length && JSON.stringify(before.innerWalls) !== JSON.stringify(after.innerWalls)) say('Inner walls', 'moved or changed');
   color('Walls', before.room.wallColor, after.room.wallColor, c => (WALL_COLORS.find(w => w[1] === c) || [colorName(c)])[0]);
+  if (JSON.stringify(before.room.walls || {}) !== JSON.stringify(after.room.walls || {})) say('Single walls', 'colour or finish changed');
   change('Floor', before.room.floorStyle, after.room.floorStyle, id => (FLOOR_CHOICES.find(f => f[0] === id) || ['', words(id)])[1].toLowerCase());
   if (before.room.priceFloor !== after.room.priceFloor) say('Floor price', after.room.priceFloor ? 'now counted' : 'no longer counted');
   change('Lighting', before.lighting.theme, after.lighting.theme, t => THEME_NAMES[t] || words(t));
@@ -75,6 +76,10 @@ function describeChanges(before, after) {
   pairs.forEach(([a, b]) => {
     if (nameOf(a) !== nameOf(b)) tally(nameOf(a), `changed to ${nameOf(b).toLowerCase()}`);
     else if (a.c !== b.c) tally(nameOf(a), shades(a.c, b.c));
+    else if ((a.o || '') !== (b.o || '') || JSON.stringify(a.dims || a.size || 0) !== JSON.stringify(b.dims || b.size || 0)) tally(nameOf(a), 'size or style changed');
+    else if ((a.b || '') !== (b.b || '')) tally(nameOf(a), b.b ? `brand ${b.b}` : 'no brand');
+    else if ((a.g || 1) !== (b.g || 1)) tally(nameOf(a), `${(gradeOf(b) || { label: 'Standard' }).label.toLowerCase()} quality`);
+    else if (a.c2 !== b.c2) tally(nameOf(a), 'second colour changed');
     if (a.wall !== b.wall || ['x', 'z', 'r', 'u', 'y'].some(k => Math.abs((a[k] || 0) - (b[k] || 0)) > 0.02)) moved.push(nameOf(b));
   });
   left.forEach(it => tally(nameOf(it), 'removed'));

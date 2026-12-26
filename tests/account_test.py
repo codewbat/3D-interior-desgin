@@ -243,11 +243,12 @@ class Accounts(unittest.TestCase):
     def test_delete_account_removes_everything(self):
         a = person()
         self.save(a)
+        self.home(a)
         self.assertEqual(a.post("account/delete-account", {"password": "wrong-password"})[0], 403)
         kept = a.cookie
         self.assertEqual(a.post("account/delete-account", {"password": a.password})[0], 200)
         with accounts.database() as c:
-            for table, column in (("users", "id"), ("sessions", "user_id"), ("designs", "user_id")):
+            for table, column in (("users", "id"), ("sessions", "user_id"), ("designs", "user_id"), ("homes", "user_id")):
                 self.assertEqual(c.execute(f"SELECT COUNT(*) FROM {table} WHERE {column} = ?", (a.id,)).fetchone()[0], 0)
         a.cookie = kept
         self.assertEqual(self.save(a)[0], 401)
@@ -301,6 +302,62 @@ class Accounts(unittest.TestCase):
         self.assertEqual(a.post("account/login", {"name": a.name, "password": new})[0], 200)
         with closing(accounts.sqlite3.connect(copy)) as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM designs WHERE user_id = ?", (a.id,)).fetchone()[0], 1)
+
+    def home(self, who, home="home1", base=0, **more):
+        return who.post("homes/save", {"id": home, "doc": {"id": home, "name": "My flat", "plan": {"size": [5, 5]}, "rooms": {"room1": "abcd", "room2": "efgh"}, **more}, "base_rev": base})
+
+    def test_homes_follow_the_rules_of_designs(self):
+        a, b = person(), person()
+        self.assertEqual(self.home(a)[1]["rev"], 1)
+        self.save(a, "home1")  # a design may have the same id
+        listed = a.get("designs")[1]
+        self.assertEqual([(d["id"], d["name"], d["rooms"], d["rev"]) for d in listed["homes"]], [("home1", "My flat", ["abcd", "efgh"], 1)])
+        self.assertEqual(len(listed["designs"]), 1)
+        self.assertEqual(a.get("homes/home1")[1]["doc"]["plan"], {"size": [5, 5]})
+        # Nobody else can see, change or delete it
+        self.assertEqual(b.get("homes/home1")[0], 404)
+        self.assertEqual(b.get("designs")[1]["homes"], [])
+        self.assertEqual(self.home(b, name="Theirs")[0], 200)
+        b.post("homes/delete", {"id": "home1", "base_rev": 1})
+        self.assertEqual(a.get("homes/home1")[1]["doc"]["name"], "My flat")
+        # An old copy cannot cover a newer one, nor delete it
+        self.assertEqual(self.home(a, base=1, name="Second")[1]["rev"], 2)
+        code, data = self.home(a, base=1, name="Late")
+        self.assertEqual((code, data["rev"]), (409, 2))
+        self.assertEqual(a.post("homes/delete", {"id": "home1", "base_rev": 1})[0], 409)
+        self.assertEqual(a.post("homes/delete", {"id": "home1", "base_rev": 2})[0], 200)
+        listed = a.get("designs")[1]
+        self.assertEqual((listed["homes"], listed["deleted_homes"], listed["deleted"]), ([], ["home1"], []))
+        self.assertEqual(len(listed["designs"]), 1)
+        self.assertEqual(self.home(a, base=0)[1]["rev"], 4)
+
+    def test_home_limits_and_bad_homes(self):
+        a = person()
+        for more in ({"plan": 1}, {"rooms": []}, {"plan": None}, {"x": float("nan")}):
+            self.assertEqual(self.home(a, **more)[0], 400, more)
+        self.assertEqual(self.home(a, "../x")[0], 400)
+        self.assertEqual(self.home(a, x="x" * accounts.MAX_HOME_DOC)[0], 413)
+        self.assertEqual(self.home(a, rooms={"a": "<script>", "b": 5, "c": "good1"})[0], 200)
+        self.assertEqual(a.get("designs")[1]["homes"][0]["rooms"], ["good1"])
+        self.assertEqual(Browser().post("homes/save", {})[0], 400)
+        self.assertEqual(self.home(Browser())[0], 401)
+        with mock.patch.object(accounts, "MAX_HOMES", 1):
+            code, data = self.home(a, "home2")
+            self.assertEqual(code, 403)
+            self.assertIn("holds 1 homes", data["message"])
+
+    def test_a_database_of_the_first_version_gets_homes(self):
+        path = os.path.join(folder.name, "first.db")
+        with closing(accounts.sqlite3.connect(path)) as c:
+            c.executescript(accounts.SCHEMA + "PRAGMA user_version = 1; INSERT INTO users VALUES ('u1', 'old', 'old', x'00', x'00', 1); INSERT INTO designs VALUES ('u1', 'abcd', 'Kept', 'living', 1, 1, 0, '{}');")
+        with mock.patch.object(accounts, "DB_FILE", path):
+            for _ in range(2):  # a second start changes nothing
+                accounts._ready.discard(path)
+                accounts.prepare()
+            with accounts.database() as c:
+                self.assertEqual(c.execute("SELECT name FROM designs").fetchone()[0], "Kept")
+                self.assertEqual(c.execute("SELECT COUNT(*) FROM homes").fetchone()[0], 0)
+                self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], accounts.SCHEMA_VERSION)
 
     def test_newer_database_is_left_alone(self):
         path = os.path.join(folder.name, "newer.db")

@@ -1,0 +1,48 @@
+/* The budget screen: what the user wants, and the suggestions */
+.want-box { border-radius: 12px; background: var(--surface-sunk); padding: 4px 14px; }
+.want-box[open] { padding-bottom: 14px; }
+.want-box summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; justify-content: space-between; list-style: none; }
+.want-box summary::-webkit-details-marker { display: none; }
+.want-box summary::after { content: ''; width: 8px; height: 8px; margin-right: 4px; border: solid var(--ink-soft); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.want-box[open] summary::after { transform: rotate(225deg); }
+.want-more summary { min-height: 32px; justify-content: flex-start; gap: 10px; color: var(--accent); font-weight: 500; }
+.want-more[open] summary { margin-bottom: 8px; }
+.want-more summary::after { border-color: var(--accent); }
+.wants { display: flex; flex-direction: column; gap: 16px; margin-bottom: 16px; }
+.want { display: flex; flex-direction: column; gap: 6px; }
+.want strong { font-size: 14.5px; font-weight: 600; }
+.want .note { display: block; }
+.want-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.want-row .want-people { width: 92px; flex: none; text-align: center; }
+.want-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.want-chip { min-height: 36px; padding: 0 13px; border-radius: 18px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; }
+.want-chip:hover { background: var(--accent-tint); }
+.want-chip.active { background: var(--accent); color: #fff; box-shadow: none; font-weight: 500; }
+
+.ai-tradeoff-box { transition: opacity .15s; }
+.ai-tradeoff-box.old { opacity: .45; }
+.plan-say { font-size: 15.5px; line-height: 1.45; }
+.plan-say.good { padding: 10px 13px; border-radius: 10px; background: var(--good-tint); color: var(--good); }
+.plan-area { display: flex; flex-direction: column; gap: 10px; }
+.plan-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.plan-tile { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; padding: 9px 10px; min-height: 66px; text-align: left; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+.plan-tile span { font-size: 13px; line-height: 1.25; color: var(--ink-soft); }
+.plan-tile strong { font-size: 16px; font-weight: 600; }
+.plan-tile:hover { background: var(--accent-tint); }
+.plan-tile.active { background: var(--accent-tint); box-shadow: inset 0 0 0 2px var(--accent); }
+.plan-tile.active span { color: var(--accent); }
+.plan-card { display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.plan-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.plan-card h4 { font-size: 15.5px; font-weight: 600; }
+.plan-star { font-size: 13px; font-weight: 500; padding: 1px 10px; border-radius: 12px; background: var(--good-tint); color: var(--good); }
+.plan-price { font-size: 30px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.plan-card section { margin-top: 12px; }
+.plan-card h5 { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; padding-bottom: 5px; border-bottom: 1px solid var(--line); }
+.plan-card h5 .count { font-size: 12.5px; padding: 0 8px; border-radius: 10px; background: var(--surface-sunk); color: var(--ink-soft); }
+.plan-card ul { list-style: none; }
+.plan-card li { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--surface-sunk); font-size: 14.5px; line-height: 1.35; }
+.plan-card li small { display: block; font-size: 13px; color: var(--ink-soft); }
+.plan-card li b { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
+.plan-card li b.less { color: var(--good); }
+.plan-all { align-self: center; }
+.plan-card .plan-actions { display: flex; flex-direction: column-reverse; gap: 8px; margin: 10px 0 4px; }

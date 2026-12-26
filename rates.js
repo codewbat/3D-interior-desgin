@@ -32,10 +32,28 @@ function priceItems() {
   Object.keys(PRICES.chandelier).forEach(k => add('Chandeliers', 'per piece', `chandelier.${k}`, `Chandelier: ${niceStyle(k)}`, PRICES.chandelier[k]));
   Object.keys(PRICES.aisle).forEach(k => add('Aisle', 'per m²', `aisle.${k}`, `Aisle: ${niceStyle(k)}`, PRICES.aisle[k]));
   ['standard_carpet', 'red_velvet_carpet', 'heritage_floral_carpet', 'hardwood_walnut', 'italian_white_marble'].map(getFlooringMaterialInfo).forEach(f => add('Floors', 'per m²', `floor.${f.id}`, `Floor: ${f.name}`, f.rate_per_sqm_usd));
-  Object.entries(Furniture.ITEMS).forEach(([t, d]) => add(d.group, 'per piece', `item.${t}`, d.name, d.price));
+  Object.entries(Furniture.ITEMS).forEach(([t, d]) => {
+    const options = d.options || [];
+    add(d.group, 'per piece', `item.${t}`, d.name, options.length && options[0].price !== undefined ? options[0].price : d.price);
+    options.forEach(o => add(d.group, 'per piece', `item.${t}.${o.id}`, `${d.name}, ${o.label}`, o.price !== undefined ? o.price : d.price));
+  });
   return out;
 }
 const _priceKeys = new Set(priceItems().map(p => p.key));
+
+// A price for one brand has a key of its own, item.<type>.<size or ->.<brand>. There
+// can be any number of brands, so they are not in priceItems(). Returns its row or null.
+function brandRow(key) {
+  const [, t, o, brand] = /^item\.([a-z0-9_]+)\.([A-Za-z0-9_.-]+)\.([a-z0-9_]{1,30})$/.exec(key) || [], d = brand && Object.prototype.hasOwnProperty.call(Furniture.ITEMS, t) && Furniture.ITEMS[t];
+  if (!d) return null;
+  const option = Furniture.optionOf(d, o);
+  if (d.options && d.options.length ? !option : o !== '-') return null;
+  const known = [...(d.brands || []), ...(typeof Master === 'undefined' ? [] : Master.brands(t))].find(b => brandKey(b) === brand);
+  return { key, group: d.group, name: [d.name, option && option.label, known || niceStyle(brand)].filter(Boolean).join(', '), unit: 'per piece', usd: option && option.price !== undefined ? option.price : d.price };
+}
+const isPriceKey = k => _priceKeys.has(k) || !!brandRow(k);
+// All rows, with those of the brands in this list or set of keys
+const priceRows = keys => [...priceItems(), ...[...keys].filter(k => !_priceKeys.has(k)).map(brandRow).filter(Boolean)];
 
 // ------------------------------------------------------------ checking a list
 // Lists come from storage, share links and files, so nothing in them is trusted.
@@ -50,7 +68,7 @@ function cleanRates(raw) {
     percent: Number.isFinite(raw.percent) ? clamp(raw.percent, -90, 300) : 0, rates: {}
   };
   const rates = raw.rates && typeof raw.rates === 'object' ? raw.rates : {};
-  Object.keys(rates).forEach(k => { if (_priceKeys.has(k) && Number.isFinite(rates[k]) && rates[k] >= 0 && rates[k] <= MAX_RATE) list.rates[k] = Math.round(rates[k] * 100) / 100; });
+  Object.keys(rates).slice(0, 5000).forEach(k => { if (isPriceKey(k) && Number.isFinite(rates[k]) && rates[k] >= 0 && rates[k] <= MAX_RATE) list.rates[k] = Math.round(rates[k] * 100) / 100; });
   return list;
 }
 
@@ -83,15 +101,22 @@ function ratesOfDesign(raw) {
 const rateListLabel = l => [l.name, l.vendor, l.city].filter((s, i, a) => s && !a.slice(0, i).some(p => p.toLowerCase().includes(s.toLowerCase()))).join(', ');
 const allReal = cost => cost.lineItems.length > 0 && cost.lineItems.every(l => l.real);
 const totalLabel = cost => (allReal(cost) ? 'Total' : 'Estimated total');
+// Where the price of a line comes from, in words
+const sourceName = line => ({ rate: 'Your rate list', company: 'Company price', sample: 'Sample price' })[line.source];
 // Lines are marked only when the bill mixes both kinds; otherwise the note says it all
 const sampleTag = (line, cost) => (!line.real && cost.lineItems.some(l => l.real) ? ' (sample)' : '');
 // A vendor's rate shows as it was typed; a worked-out sample for one piece is rounded like the amount beside it
 const lineRate = line => (line.count === 1 && !line.real ? formatPrice(line.unitRateUSD) : formatRate(line.unitRateUSD));
 
 function rateNote(cost) {
-  const all = cost.lineItems.length, real = cost.lineItems.filter(l => l.real).length, percent = activeRates && activeRates.percent;
+  const all = cost.lineItems.length, real = cost.lineItems.filter(l => l.source === 'rate').length, company = cost.lineItems.filter(l => l.source === 'company').length, percent = activeRates && activeRates.percent;
   const change = percent ? ` Sample prices are ${percent > 0 ? 'raised' : 'lowered'} by ${Math.abs(percent)}%.` : '';
   if (!all) return '';
+  if (company) {
+    const who = (typeof Master !== 'undefined' && Master.company().name) || 'the company', rest = all - real - company;
+    if (company === all) return `All prices are company prices from ${who}.`;
+    return `${real ? `${real} of ${all} prices ${real === 1 ? 'is' : 'are'} from ${rateListLabel(activeRates)}, ` : ''}${company}${real ? '' : ` of ${all} prices`} ${company === 1 ? 'is' : 'are'} from ${who}${rest ? `; the rest are samples, not a vendor quotation.${change}` : '.'}`;
+  }
   if (!real) return `All prices are sample prices, not a vendor quotation.${change}`;
   if (real === all) return `All prices are rates from ${rateListLabel(activeRates)}${activeRates.updated ? `, updated ${new Date(activeRates.updated).toLocaleDateString('en-IN', { dateStyle: 'medium' })}` : ''}.`;
   return `${real} of ${all} prices ${real === 1 ? 'is' : 'are'} from ${rateListLabel(activeRates)}; the rest are samples, not a vendor quotation.${change}`;
@@ -101,7 +126,7 @@ function rateNote(cost) {
 function ratesChanged(edited, redraw) {
   if (redraw) _ratesUI.drawn = ''; // the change event at the end draws the tab once
   if (edited) { activeRates.updated = Date.now(); saveRateLists(); }
-  $('ai-tradeoff-box').classList.add('hidden'); // its plans were worked out with the old prices
+  $('ai-tradeoff-box').classList.add('hidden'); _plansFor = ''; hideOldPlans(); // its plans were worked out with the old prices
   updateUIStats();
   syncDimensionSlidersFromState();
   syncItemList();
@@ -128,7 +153,7 @@ function parseAmount(text) {
 // Excel runs a cell that starts with one of these as a formula
 const csvCell = v => { const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v); return /[",;\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
-const ratesToCsv = list => `\ufeff${[['key', 'item', 'unit', `rate (${list.currency})`], ...priceItems().map(p => [p.key, p.name, p.unit, list.rates[p.key] === undefined ? '' : String(list.rates[p.key])])].map(r => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
+const ratesToCsv = list => `\ufeff${[['key', 'item', 'unit', `rate (${list.currency})`], ...priceRows(Object.keys(list.rates)).map(p => [p.key, p.name, p.unit, list.rates[p.key] === undefined ? '' : String(list.rates[p.key])])].map(r => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 
 function parseCsv(text) {
   text = text.replace(/^\ufeff/, '');
@@ -160,7 +185,7 @@ function readRatesCsv(text, list) {
   rows.forEach((row, i) => {
     if ((i === 0 && col >= 0) || row.every(c => !c.trim())) return;
     const at = col >= 0 ? col : row.length - 1, names = row.filter((c, j) => j !== at).map(plain);
-    const key = names.find(n => _priceKeys.has(n)) || byName.get(names.find(n => byName.has(n)));
+    const key = names.find(isPriceKey) || byName.get(names.find(n => byName.has(n)));
     const cell = (row[at] || '').trim(), amount = parseAmount(cell), label = (names.find(Boolean) || '').slice(0, 40);
     if (key && amount === null) return;
     if (!key) skipped.push(`Line ${i + 1}: no item called “${label}”`);
@@ -184,7 +209,7 @@ const _ratesUI = { drawn: '', form: null, report: null };
 function renderRatesTab(force) {
   const tab = $('tab-budget-rates');
   if (tab.classList.contains('hidden') || $('budget-drawer').classList.contains('hidden')) return;
-  const cost = priceScene(sceneState), used = [...new Set(cost.lineItems.flatMap(l => l.keys))].sort();
+  const cost = priceScene(sceneState), used = [...new Set(cost.lineItems.flatMap(l => [...l.keys, l.brandKey].filter(Boolean)))].sort();
   // Typing a rate must not redraw the list: the next field would lose the cursor
   const now = JSON.stringify([used, activeCurrency, rateLists.map(l => [l.id, rateListLabel(l)]), activeRates && [activeRates.id, activeRates.copy]]);
   if (force || now !== _ratesUI.drawn) drawRatesTab(tab, new Set(used));
@@ -198,7 +223,7 @@ function drawRatesTab(tab, used) {
   tab.innerHTML = '';
 
   const choice = el('select', { id: 'rates-choice', className: 'field', on: { change: e => { _ratesUI.form = _ratesUI.report = null; useRateList(e.target.value === 'copy' ? list : rateLists.find(l => l.id === e.target.value) || null); $('rates-choice').focus(); } } },
-    el('option', { value: '', text: 'Sample prices' }), ...rateLists.map(l => el('option', { value: l.id, text: rateListLabel(l), 'data-no-translate': '' })), list && list.copy ? el('option', { value: 'copy', text: `${rateListLabel(list)} (saved in this design)` }) : null);
+    el('option', { value: '', text: typeof Master !== 'undefined' && Master.company().name ? 'Company prices' : 'Sample prices' }), ...rateLists.map(l => el('option', { value: l.id, text: rateListLabel(l), 'data-no-translate': '' })), list && list.copy ? el('option', { value: 'copy', text: `${rateListLabel(list)} (saved in this design)` }) : null);
   choice.value = !list ? '' : list.copy ? 'copy' : list.id;
   const actions = el('div', { className: 'rates-actions' }, button('New list', () => openRateForm('new')));
   if (mine) actions.append(button('Edit details', () => openRateForm('edit')), button('Copy', () => addRateList({ ...list, name: `${list.name.slice(0, 55)} copy` })), button('Delete', deleteRateList, { className: 'btn btn-outline danger' }));
@@ -218,7 +243,7 @@ function drawRatesTab(tab, used) {
       _ratesUI.report && el('div', { className: 'note', role: 'status' }, el('p', { text: _ratesUI.report.text }), el('ul', {}, ..._ratesUI.report.skipped.slice(0, 20).map(t => el('li', { text: t })), _ratesUI.report.skipped.length > 20 ? el('li', { text: `and ${_ratesUI.report.skipped.length - 20} more` }) : null))));
   }
 
-  const rows = el('div', { id: 'rates-rows' }), items = priceItems(), show = list ? list.currency : activeCurrency, sign = show === 'INR' ? '₹' : '$';
+  const rows = el('div', { id: 'rates-rows' }), items = priceRows(new Set([...used, ...Object.keys(list ? list.rates : {})])), show = list ? list.currency : activeCurrency, sign = show === 'INR' ? '₹' : '$';
   const section = (title, part) => part.length && rows.append(el('div', { className: 'rates-group' }, el('h4', { className: 'row-between' }, el('span', { text: title }), mine ? el('span', { className: 'note', text: `Your rate (${sign})` }) : null), ...part.map(p => rateRow(p, show))));
   section('In this design', items.filter(p => used.has(p.key)));
   [...new Set(items.map(p => p.group))].forEach(g => section(g, items.filter(p => p.group === g && !used.has(p.key))));
@@ -231,15 +256,15 @@ function drawRatesTab(tab, used) {
 const shownAmount = n => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
 function rateRow(p, currency) {
-  const list = activeRates, own = ownRate(p.key), sample = p.usd * (1 + (list ? list.percent : 0) / 100), id = `rate-${p.key}`;
-  const name = el('span', { className: 'rate-name' }, p.name, el('span', { className: 'note', text: `${p.unit}, sample ${formatPrice(sample, currency)}`, 'data-sample': p.key }));
+  const list = activeRates, own = ownRate(p.key), id = `rate-${p.key}`;
+  const name = el('span', { className: 'rate-name' }, p.name, el('span', { className: 'note', text: otherPrice(p, currency), 'data-sample': p.key }));
   const find = searchText(p);
-  if (!list || list.copy) return el('div', { className: 'rate-row', 'data-find': find }, name, el('span', { className: 'rate-price', text: own ? (currency === 'INR' ? '₹' : '$') + shownAmount(list.rates[p.key]) : list ? 'Sample' : '' }));
+  if (!list || list.copy) return el('div', { className: 'rate-row', 'data-find': find }, name, el('span', { className: 'rate-price', text: own ? (currency === 'INR' ? '₹' : '$') + shownAmount(list.rates[p.key]) : list ? { company: 'Company', sample: 'Sample' }[priceSource(p.key)] : '' }));
   const hint = p.key.startsWith('extra.') ? 'Leave empty if your chair rate includes it.' : /\.base$/.test(p.key) ? 'Type 0 if your vendor has no such charge.' : '';
   if (hint) name.append(el('span', { className: 'note', text: hint }));
   const error = el('span', { id: `${id}-error`, className: 'note over hidden', text: 'Type a price, for example 1250' });
   name.append(error);
-  return el('label', { className: 'rate-row', 'data-find': find }, name, el('input', { id, className: 'field', type: 'text', inputMode: 'decimal', autocomplete: 'off', placeholder: 'Sample', 'aria-describedby': error.id, value: own ? shownAmount(list.rates[p.key]) : '', on: { change: e => {
+  return el('label', { className: 'rate-row', 'data-find': find }, name, el('input', { id, className: 'field', type: 'text', inputMode: 'decimal', autocomplete: 'off', placeholder: companyRate(p.key) === null ? 'Sample' : 'Company', 'aria-describedby': error.id, value: own ? shownAmount(list.rates[p.key]) : '', on: { change: e => {
     const n = parseAmount(e.target.value), bad = Number.isNaN(n);
     error.classList.toggle('hidden', !bad);
     e.target.setAttribute('aria-invalid', String(bad));
@@ -252,14 +277,20 @@ function rateRow(p, currency) {
 
 // Fixed text, whatever language is on screen: "kursi" and "chair" both find a chair
 function searchText(p) {
-  const hindi = typeof findHindi === 'function' ? [p.group, p.name].map(t => (findHindi(t) || { hi: '' }).hi).join(' ') : '', item = Furniture.ITEMS[p.key.replace(/^item\./, '')];
+  const hindi = typeof findHindi === 'function' ? [p.group, p.name].map(t => (findHindi(t) || { hi: '' }).hi).join(' ') : '', item = Furniture.ITEMS[p.key.split('.')[1]];
   return `${p.group} ${p.name} ${p.unit} ${item ? item.words.join(' ') : ''} ${typeof plainHindi === 'function' ? plainHindi(hindi) : ''}`.toLowerCase();
+}
+
+// What the item costs without a rate of the design's own list
+function otherPrice(p, currency) {
+  const company = companyRate(p.key);
+  return company === null ? `${p.unit}, sample ${formatPrice(p.usd * (1 + (activeRates ? activeRates.percent : 0) / 100), currency)}` : `${p.unit}, company ${formatPrice(company, currency)}`;
 }
 
 // Only the sample notes change with the percentage; the fields stay as they are
 function showSamples() {
-  const items = new Map(priceItems().map(p => [p.key, p])), currency = activeRates ? activeRates.currency : activeCurrency;
-  document.querySelectorAll('#rates-rows [data-sample]').forEach(n => { const p = items.get(n.dataset.sample); n.textContent = `${p.unit}, sample ${formatPrice(p.usd * (1 + (activeRates ? activeRates.percent : 0) / 100), currency)}`; });
+  const items = new Map(priceItems().map(p => [p.key, p])), byKey = k => items.get(k) || brandRow(k), currency = activeRates ? activeRates.currency : activeCurrency;
+  document.querySelectorAll('#rates-rows [data-sample]').forEach(n => { n.textContent = otherPrice(byKey(n.dataset.sample), currency); });
 }
 
 function filterRates() {

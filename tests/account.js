@@ -2,7 +2,7 @@
 // Several "devices" are signed in to one real server. Nothing is drawn.
 const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm'), assert = require('assert'), crypto = require('crypto'), { spawn } = require('child_process');
 const root = path.join(__dirname, '..'), folder = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-test-')), PORT = 20000 + crypto.randomInt(20000);
-const source = Object.fromEntries(['models', 'furniture', 'rooms', 'budget', 'app', 'rates', 'commands', 'studio', 'walk', 'shape', 'facts', 'materials', 'account', 'home'].map(f => [f, fs.readFileSync(path.join(root, `${f}.js`), 'utf8')]));
+const source = Object.fromEntries(['models', 'furniture', 'furniture-seating', 'furniture-beds', 'furniture-tables', 'furniture-openings', 'furniture-events', 'rooms', 'budget', 'app', 'rates', 'commands', 'studio', 'walk', 'shape', 'facts', 'materials', 'account', 'home'].map(f => [f, fs.readFileSync(path.join(root, `${f}.js`), 'utf8')]));
 const anything = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? function* () {} : anything), apply: () => anything, construct: () => anything, set: () => true });
 const plain = v => JSON.parse(JSON.stringify(v));
 
@@ -29,6 +29,7 @@ function device() {
     Object.entries(source).forEach(([f, code]) => vm.runInContext(code, ctx, { filename: `${f}.js` }));
     const run = code => vm.runInContext(code, ctx);
     run('Hooks.setup[Hooks.setup.length - 1]()'); // the part of home.js, which is last
+    run('Home.open = id => { homeOpened = id; }; var homeOpened = null'); // drawing is not under test
     // The scene is not under test: opening a design only takes over its data
     run(`openDesign = doc => { const state = cleanState(doc.state); designId = doc.id || newId(); designName = doc.name; sceneState = state; saveNow(); };
       restoreLast = () => { const d = listDesigns()[0]; openDesign(d || { name: 'Fresh', state: freshState('hall') }); }; openDrawer = () => {}; showGlobalToast = toast;
@@ -234,6 +235,95 @@ async function pair() { // one person, two devices, one design on both
       assert.strictEqual(A.run('Home.list().length'), 1);
       await A.run('Account.signOut')(true);
       assert.deepStrictEqual([...a.data.keys()].filter(k => k.startsWith('studio:home')), []); assert.strictEqual(A.run('Account.has')(id), null); assert.ok(there >= 2);
+    });
+
+    // A flat with two rooms, made on the first of two devices
+    const PLAN = { size: [6, 4], walls: [[0, 0, 6, 0.2]], openings: [], rooms: [{ id: 'room1', name: 'Hall', type: 'living', box: [0.2, 0.2, 3.8, 3.8] }, { id: 'room2', name: 'Bed', type: 'bedroom', box: [3.9, 0.2, 5.8, 3.8] }] };
+    async function flat() {
+      const p = await pair(), ids = [p.A.make('Flat: Hall'), p.A.make('Flat: Bed', 'bedroom')];
+      p.A.open(p.id); // so that neither room is on screen
+      ids.forEach((id, i) => p.a.data.set(`studio:design:${id}`, JSON.stringify({ ...p.a.doc(id), home: { id: 'home1', room: `room${i + 1}` } })));
+      const put = (d, home) => d.data.set('studio:home:home1', JSON.stringify({ version: 1, id: 'home1', name: 'Flat', updated: 1, plan: PLAN, rooms: { room1: ids[0], room2: ids[1] }, ...home }));
+      const get = (d, id = 'home1') => JSON.parse(d.data.get(`studio:home:${id}`) || 'null'), homes = d => [...d.data.keys()].filter(k => k.startsWith('studio:home:')).map(k => k.slice(12));
+      put(p.a);
+      await p.A.sync();
+      return { ...p, ids, put, get, homes };
+    }
+    const both = async p => { await p.B.sync(); await p.B.run("Account.openRemoteHome('home1')"); };
+
+    await test('a home goes to the account and opens on another device with all its rooms', async () => {
+      const p = await flat(), n = p.a.calls.length;
+      await p.A.sync(); assert.deepStrictEqual(p.a.calls.slice(n), ['/api/designs']); // nothing is sent twice
+      assert.strictEqual(p.a.meta('h:home1').rev, 1); assert.strictEqual(p.A.status(), 'All designs are in your account');
+      await p.B.sync(); assert.deepStrictEqual(p.homes(p.b), []); // it waits in the list until it is opened
+      await p.B.run("Account.openRemoteHome('home1')");
+      const { updated, ...there } = p.get(p.b), { updated: u, ...here } = plain(p.A.run("Home.read('home1')")); assert.deepStrictEqual(there, here);
+      p.ids.forEach((id, i) => { assert.ok(p.b.doc(id), 'a room is missing'); assert.deepStrictEqual(p.b.doc(id).home, { id: 'home1', room: `room${i + 1}` }); });
+      assert.strictEqual(p.B.run('homeOpened'), 'home1');
+      const m = p.b.calls.length; await p.B.sync(); assert.deepStrictEqual(p.b.calls.slice(m), ['/api/designs']);
+    });
+
+    await test('a home changed on one device follows on the other, with rooms that are new', async () => {
+      const p = await flat(); await both(p);
+      const third = p.A.make('Flat: Store', 'custom');
+      p.put(p.a, { name: 'Our flat', plan: { ...PLAN, rooms: [...PLAN.rooms, { id: 'room3', name: 'Store', type: 'custom', box: [3.9, 0.2, 5, 2] }] }, rooms: { room1: p.ids[0], room2: p.ids[1], room3: third } });
+      await p.A.sync(); await p.B.sync();
+      assert.strictEqual(p.get(p.b).name, 'Our flat'); assert.strictEqual(p.get(p.b).plan.rooms.length, 3); assert.ok(p.b.doc(third)); assert.deepStrictEqual(p.homes(p.b), ['home1']);
+    });
+
+    await test('a home changed on both devices is kept twice, and no room belongs to both', async () => {
+      const p = await flat(); await both(p);
+      p.put(p.a, { name: 'From A' }); p.put(p.b, { name: 'From B' });
+      await p.A.sync(); await p.B.sync(); await p.B.sync(); await p.A.sync();
+      const [copy] = p.homes(p.b).filter(id => id !== 'home1');
+      assert.strictEqual(p.homes(p.b).length, 2); assert.strictEqual(p.get(p.b).name, 'From B'); assert.strictEqual(p.get(p.b, copy).name, 'From A (other device)');
+      const mine = Object.values(p.get(p.b).rooms), theirs = Object.values(p.get(p.b, copy).rooms);
+      assert.deepStrictEqual(mine, p.ids); assert.strictEqual(theirs.length, 2); assert.ok(!theirs.some(id => mine.includes(id)));
+      theirs.forEach(id => { assert.strictEqual(p.b.doc(id).home.id, copy); assert.ok(p.b.meta(id).rev); });
+      assert.strictEqual(p.get(p.a).name, 'From B'); // A had nothing newer
+      const listed = (await (await p.a.fetch('/api/designs')).json()).homes; assert.deepStrictEqual(listed.map(h => h.name).sort(), ['From A (other device)', 'From B']);
+    });
+
+    await test('a home deleted on one device goes on the other, unless it was changed there', async () => {
+      const p = await flat(); await both(p);
+      const del = (d, id) => { const m = d.meta(id); d.data.delete(id.startsWith('h:') ? `studio:home:${id.slice(2)}` : `studio:design:${id}`); d.data.set(`studio:sync:${id}`, JSON.stringify({ ...m, gone: true })); };
+      ['h:home1', ...p.ids].forEach(id => del(p.a, id)); await p.A.sync(); await p.B.sync();
+      assert.deepStrictEqual(p.homes(p.b), []); assert.ok(!p.ids.some(id => p.b.doc(id))); assert.strictEqual(p.a.meta('h:home1'), null);
+      const q = await flat(); await both(q);
+      del(q.a, 'h:home1'); await q.A.sync(); q.put(q.b, { name: 'Still wanted' }); await q.B.sync();
+      assert.strictEqual(q.get(q.b).name, 'Still wanted'); assert.strictEqual((await (await q.b.fetch('/api/designs')).json()).homes.length, 1);
+    });
+
+    await test('homes made before signing in are not uploaded unasked, and go in when asked', async () => {
+      const p = await flat(), c = device(), C = c.tab();
+      p.put(c); await c.enter('register', person()); await C.start();
+      const homes = async () => (await (await c.fetch('/api/designs')).json()).homes.length;
+      assert.strictEqual(await homes(), 0); assert.strictEqual(c.meta('h:home1').ask, 1);
+      C.run("Account.answer(['ask'], true)"); await C.sync(); assert.strictEqual(await homes(), 1);
+    });
+
+    await test('remove from this device: a home that could not be uploaded stays, the rest is in the account', async () => {
+      const p = await flat(); p.a.data.set('studio:home:home2', JSON.stringify({ id: 'home2', name: 'Only here', plan: PLAN, rooms: {} })); p.a.data.set('studio:sync:h:home2', '{"keep":1}');
+      await p.A.run('Account.signOut')(true);
+      assert.deepStrictEqual(p.homes(p.a), ['home2']); assert.ok(!p.ids.some(id => p.a.doc(id)));
+      const c = device(), C = c.tab(); await c.enter('login', p.who); await C.start(); await C.run("Account.openRemoteHome('home1')");
+      assert.deepStrictEqual(p.homes(c), ['home1']); assert.strictEqual(c.docs().filter(d => p.ids.includes(d.id)).length, 2);
+    });
+
+    await test('no space for a home from the account: nothing of it stays behind', async () => {
+      const p = await flat(); await p.B.sync();
+      const before = [...p.b.data.keys()].sort(), set = p.b.data.set.bind(p.b.data);
+      p.b.data.set = (k, v) => { if (k === `studio:design:${p.ids[1]}`) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); return set(k, v); };
+      await p.B.run("Account.openRemoteHome('home1')"); p.b.data.set = set;
+      assert.deepStrictEqual([...p.b.data.keys()].sort(), before);
+    });
+
+    await test('a server that does not know homes yet still gets the designs', async () => {
+      const c = device(), real = c.fetch, asked = [];
+      c.fetch = async (url, o) => { asked.push(url); if (/homes/.test(url)) return { ok: false, status: 404, json: async () => ({}) }; const r = await real(url, o); if (url !== '/api/designs') return r; const { homes, deleted_homes, ...old } = await r.json(); return { ok: true, status: 200, json: async () => old }; };
+      await c.enter('register', person()); asked.length = 0;
+      const C = c.tab(); await C.start(); const id = C.make('Room'); c.data.set('studio:home:home1', JSON.stringify({ id: 'home1', name: 'Flat', plan: PLAN, rooms: { room1: id } })); await C.sync();
+      assert.strictEqual((await c.account()).length, 1); assert.ok(!asked.some(u => /homes/.test(u))); assert.ok(c.data.has('studio:home:home1')); assert.strictEqual(C.status(), 'Up to date');
     });
 
     await test('no server for accounts: the studio carries on', async () => {

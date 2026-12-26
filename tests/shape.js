@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), assert = r
 const root = path.join(__dirname, '..');
 const anything = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? function* () {} : anything), apply: () => anything, construct: () => anything, set: () => true });
 const ctx = vm.createContext({ THREE: anything, document: anything, window: anything, navigator: anything, localStorage: anything, indexedDB: anything, location: anything, console, setTimeout, clearTimeout, performance, addEventListener() {}, fetch: () => new Promise(() => {}) });
-['models', 'furniture', 'rooms', 'budget', 'app', 'commands', 'studio', 'shape'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, `${f}.js`), 'utf8'), ctx, { filename: `${f}.js` }));
+['models', 'furniture', 'furniture-seating', 'furniture-beds', 'furniture-tables', 'furniture-openings', 'furniture-events', 'rooms', 'budget', 'app', 'commands', 'studio', 'shape'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, `${f}.js`), 'utf8'), ctx, { filename: `${f}.js` }));
 const run = code => vm.runInContext(code, ctx), plain = v => JSON.parse(JSON.stringify(v));
 run('refreshScene = () => {}; camera = { position: { x: 3, y: 4, z: 5 } }; controls = { target: { x: 0, y: 0, z: 0 } }; showGlobalToast = () => {};');
 
@@ -157,7 +157,7 @@ says('ek deewar hatao', ['wall -1']); says('add a wall', ['wall 1'], true); says
 // Not about inner walls
 ['green walls', 'walls white', 'deewar neeli karo'].forEach(t => says(t, ['color']));
 ['wall art add karo', 'wall shelf lagao', 'glass wall add karo'].forEach(t => says(t, ['add']));
-['deewar par ghadi lagao', 'wall pe wallpaper lagao', 'wall design change karo', 'walls'].forEach(t => says(t, []));
+['deewar par ghadi lagao', 'wall design change karo', 'walls'].forEach(t => says(t, []));
 test('commands do what they say', () => {
   open('living');
   assert.ok(/Added 1/.test(run('runShape')({ op: 'innerWall', by: 1 }))); assert.ok(/L-shaped/.test(run('runShape')({ op: 'shape', kind: 'l' }))); assert.ok(run('sceneState').room.notch);

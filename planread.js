@@ -10,7 +10,7 @@
 // ============================================================================
 const PlanReader = (() => {
   const WORK = 1600, MAX_SIDE = 12000, FOOT = 0.3048, ROOM_SIZE = [0.5, 60];
-  const MOST = { size: 100, walls: 800, openings: 300, rooms: 60, room: 0.5 }; // the same as in home.js: metres, counts, and the narrowest room
+  const MOST = { size: 100, walls: 800, openings: 300, rooms: 60, guests: 5000, slanted: 40, room: 0.5 }; // the same as in home.js: metres, counts, and the narrowest room
   const PIECES = 400; // more walls than this in a picture are bricks, tiles or hatching
   const lim = (v, a, b) => Math.min(b, Math.max(a, v));
   const sum = (list, f) => list.reduce((n, o) => n + f(o), 0);
@@ -27,6 +27,8 @@ const PlanReader = (() => {
     const s = tidyText(text).toLowerCase().replace(/(\d),(\d{3})\b/g, '$1$2').replace(/[()]/g, ' ').trim(), num = '(\\d+(?:\\.\\d+)?)';
     let m = new RegExp(`^${num} ?(?:'|ft\\.?|feet|foot)(?: ?-? ?${num}(?: (\\d)/(\\d+))? ?(?:"|in\\.?|inch(?:es)?)?)?$`).exec(s);
     if (m) { const inch = +(m[2] || 0) + (+m[4] ? m[3] / m[4] : 0); return inch < 12 ? (+m[1] + inch / 12) * FOOT : null; }
+    m = /^(\d{1,2}) ?- ?(\d{1,2}) ?["']?$/.exec(s); // 17-6
+    if (m) return +m[2] < 12 ? (+m[1] + m[2] / 12) * FOOT : null;
     m = new RegExp(`^${num} ?(mm|cm|mtrs?\\.?|met(?:er|re)s?|m\\.?|"|in\\.?|inch(?:es)?)?$`).exec(s);
     if (!m) return null;
     const n = +m[1], u = m[2] || unit || (n >= 300 ? 'mm' : /\./.test(m[1]) && n < 60 ? 'm' : '');
@@ -35,18 +37,27 @@ const PlanReader = (() => {
   const sane = v => (v > 0.02 && v < 500 ? +v.toFixed(4) : null);
   const parseLength = text => sane(lengthOf(text));
 
-  const LEN = '\\d[\\d,]*(?:\\.\\d+)?(?: ?(?:\'|ft\\.?|feet)(?: ?-? ?\\d+(?:\\.\\d+)?(?: \\d/\\d+)? ?(?:"|in\\b\\.?)?)?| ?(?:mm|cm|mtrs?\\b\\.?|met(?:er|re)s?|m\\b\\.?|"))?';
-  const SIZE = new RegExp(`(${LEN}) ?(?:\\((?:w|l|b)\\))? ?(?:x|×|\\*|by) ?(${LEN})(?: ?\\(? ?(mm|cm|m|ft)\\b\\.? ?\\)?)?`, 'i');
-  function parseSize(text) {
+  const LEN = '(?:\\d{1,2} ?- ?\\d{1,2}(?=\\D|$)["\']?|\\d[\\d,]*(?:\\.\\d+)?(?: ?(?:\'|ft\\.?|feet)(?: ?-? ?\\d+(?:\\.\\d+)?(?: \\d/\\d+)? ?(?:"|in\\b\\.?)?)?| ?(?:mm|cm|mtrs?\\b\\.?|met(?:er|re)s?|m\\b\\.?|"))?)';
+  const SIZE = new RegExp(`(${LEN}) ?(?:\\((?:w|l|b)\\))? ?(?:x|×|\\*|by|in ?to) ?(${LEN})(?: ?\\(? ?(mm|cm|m|ft)\\b\\.? ?\\)?)?`, 'i');
+  // plan: what the other sizes of the plan are in, for bare numbers
+  function parseSize(text, plan) {
     const m = SIZE.exec(tidyText(text).replace(/(\d),(\d{3})\b/g, '$1$2'));
     if (!m) return null;
-    const pair = [m[1], m[2]], bare = pair.map(p => /^[\d.]+$/.test(p.trim())), n = pair.map(parseFloat);
+    const pair = [m[1], m[2]].map((p, i, all) => (all.every(v => /^\d{1,2} ?"?$/.test(v)) ? p.replace('"', "'") : p)), bare = pair.map(p => /^[\d.]+$/.test(p.trim())), n = pair.map(parseFloat);
     let unit = m[3] && m[3].toLowerCase();
     if (!unit && bare[0] !== bare[1]) { const u = pair[bare[0] ? 1 : 0]; unit = /'|f/i.test(u) ? 'ft' : /mm/i.test(u) ? 'mm' : /cm/i.test(u) ? 'cm' : /m/i.test(u) ? 'm' : null; }
+    if (!unit && bare[0] && plan && Math.max(...n) < 60) unit = plan;
     // Bare numbers: 3500 x 3100 mm, 350 x 310 cm, 3.5 x 3.1 m, 12 x 10 ft
     if (!unit && bare[0]) unit = Math.max(...n) >= 1000 ? 'mm' : Math.min(...n) >= 100 ? 'cm' : Math.max(...n) > 7.5 && pair.every(p => !/\.\d\d/.test(p)) ? 'ft' : 'm';
     const out = pair.map((p, i) => lengthOf(p, bare[i] ? unit : undefined));
     return out.every(v => v >= ROOM_SIZE[0] && v <= ROOM_SIZE[1]) ? out.map(v => +v.toFixed(4)) : null;
+  }
+
+  // 17.6 x 11 on a plan in feet means 17 feet 6 inches more often than 17.6 feet. Both are given; the drawing decides
+  function sizesOf(text, plan) {
+    const size = parseSize(text, plan), m = /^\D*(\d{1,2})(?:\.(\d{1,2}))? ?(?:x|×|\*|by|in ?to) ?(\d{1,2})(?:\.(\d{1,2}))?\W*$/i.exec(tidyText(text));
+    if (!size || !m || !(m[2] || m[4]) || [m[2], m[4]].some(v => +(v || 0) > 11) || Math.abs(size[0] - parseFloat(`${m[1]}.${m[2] || 0}`) * FOOT) > 0.01) return size ? [size] : [];
+    return [[m[1], m[2]], [m[3], m[4]]].map(([f, i]) => +((+f + (i || 0) / 12) * FOOT).toFixed(4)).reduce((inches, v, i, all) => (i ? [all, size] : null), null);
   }
 
   // Order matters: "bed and bath" is a bath only when nothing says bedroom
@@ -90,27 +101,30 @@ const PlanReader = (() => {
   // Names with the size printed under, beside or after them
   function findLabels(lines) {
     const below = (a, b) => { const d = b.line - a.line, h = Math.max(a.high, b.high); return a.up === b.up && d > h * 0.4 && d < h * 2.4 && shared(a.at - a.len / 2, a.at + a.len / 2, b.at - b.len / 2, b.at + b.len / 2) > Math.min(a.len, b.len) * 0.4 ? d : Infinity; };
+    const inFeet = lines.some(l => /\d ?(?:'|ft\b|feet)/i.test(tidyText(l.s)) && (parseSize(l.s) || parseLength(l.s))), plan = inFeet ? 'ft' : undefined;
     const rows = lines.map(l => {
-      const size = parseSize(l.s), name = tidyText((size ? l.s.replace(SIZE, ' ') : l.s).replace(/[()[\]:;=*"]/g, ' ')).replace(/^[-,. ]+|[-,. ]+$/g, '');
-      return { ...l, size, name: /[a-z]{2}|w\.?c/i.test(name) && !/\d{3}|^(?:mm|cm|ft|sq)\b/i.test(name) ? name : '' };
+      const [size, other] = sizesOf(l.s, plan), name = tidyText((size ? l.s.replace(SIZE, ' ') : l.s).replace(/[()[\]:;=*"]/g, ' ')).replace(/^[-,. ]+|[-,. ]+$/g, '');
+      return { ...l, size, or: other, name: /[a-z]{2}|w\.?c/i.test(name) && !/\d{3}|^(?:mm|cm|ft|sq)\b/i.test(name) ? name : '' };
     });
     const used = new Set(), out = [];
     const nearest = (row, ok) => rows.filter(r => r !== row && !used.has(r) && ok(r) && below(r, row) < Infinity).sort((a, b) => below(a, row) - below(b, row))[0];
-    const add = (parts, size) => {
+    const add = (parts, size, or) => {
       const name = tidyText(parts.map(p => p.name).join(' ')).slice(0, 40), all = [...parts], at = sum(all, p => p.at) / all.length, line = sum(all, p => p.line) / all.length;
       all.forEach(p => used.add(p));
-      out.push({ name, x: all[0].up ? line : at, y: all[0].up ? -at : line, size: size ? [...size] : null });
+      out.push({ name, x: all[0].up ? line : at, y: all[0].up ? -at : line, size: size ? [...size] : null, ...(or ? { or } : {}) });
     };
     rows.filter(r => r.size).forEach(r => {
-      if (r.name) { add([r], r.size); return; }
+      if (r.name) { add([r], r.size, r.or); return; }
       const a = nearest(r, o => o.name && !o.size && !NOT_NAME.test(o.name.toLowerCase()));
       if (!a) return;
       used.add(r);
       const b = nearest(a, o => o.name && !o.size && near(o.high, a.high, 0.2) && !NOT_NAME.test(o.name.toLowerCase())); // MASTER / BEDROOM
-      add(b ? [b, a] : [a], r.size);
+      add(b ? [b, a] : [a], r.size, r.or);
     });
     rows.filter(r => r.name && !r.size && !used.has(r) && known(r.name)).forEach(r => { if (!used.has(r)) add([r], null); });
-    return out.slice(0, 60);
+    // A size with no room, such as 25' X 45' in the title: most likely the plot
+    const plot = rows.filter(r => r.size && !used.has(r) && Math.min(...r.size) > 4).sort((a, b) => b.size[0] * b.size[1] - a.size[0] * a.size[1])[0];
+    return Object.assign(out.slice(0, 60), { plot: plot ? plot.size : null });
   }
 
   // ----------------------------------------------------------------- picture
@@ -334,13 +348,16 @@ const PlanReader = (() => {
       walls.push(...joinLine(good.map(p => ({ ...p, v })), 6, Math.max(2.5, tIn * 0.25)).filter(p => long(p) >= thick(p) * 1.2));
     });
     // Short stumps beside doors: solid leftovers that touch a wall or stand in line with one
-    const left = Uint8Array.from(mask);
-    walls.forEach(o => { const [x0, y0, x1, y1] = boxOf(o); for (let y = Math.max(0, Math.floor(y0) - 1); y < Math.min(h, y1 + 1); y++) left.fill(0, y * w + Math.max(0, Math.floor(x0) - 1), y * w + Math.min(w, Math.ceil(x1) + 1)); });
-    blobs(left, w, h, tIn * tIn * 0.5).forEach(b => {
+    const without = more => { const left = Uint8Array.from(mask); walls.forEach(o => { const [x0, y0, x1, y1] = boxOf({ ...o, a0: o.a0 - more, a1: o.a1 + more }); for (let y = Math.max(0, Math.floor(y0) - 1); y < Math.min(h, y1 + 1); y++) left.fill(0, y * w + Math.max(0, Math.floor(x0) - 1), y * w + Math.min(w, Math.ceil(x1) + 1)); }); return blobs(left, w, h, tIn * tIn * 0.5); };
+    // Two stumps on both sides of a wall end can hang together by a hair: then once more, with the wall a little longer
+    const full = b => b.n >= (b.x1 - b.x0) * (b.y1 - b.y0) * 0.82, first = without(0), torn = first.filter(b => !full(b)), again = torn.length ? without(3).filter(b => torn.some(o => b.x0 >= o.x0 && b.x1 <= o.x1 && b.y0 >= o.y0 && b.y1 <= o.y1)) : [];
+    [...first.filter(full), ...again].forEach(b => {
       const bw = b.x1 - b.x0, bh = b.y1 - b.y0, v = bh > bw, t = Math.min(bw, bh);
       if (b.n < bw * bh * 0.82 || t < Math.max(3, tIn * 0.6) || t > tOut * 1.35 || Math.max(bw, bh) > least * 1.3) return;
       const o = { ...frame([b.x0, b.y0, b.x1, b.y1], v), stump: true }, by = walls.find(u => !u.stump && touch(u, o, 3));
-      if (by && by.v !== v && Math.max(bw, bh) < t * 1.4) o.v = !v, Object.assign(o, frame([b.x0, b.y0, b.x1, b.y1], !v));
+      // A square one goes on in line with the wall at whose end it stands, and square to one whose side it stands at
+      const side = by && ((f = frame([b.x0, b.y0, b.x1, b.y1], by.v)) => shared(f.a0, f.a1, by.a0, by.a1) > (f.a1 - f.a0) * 0.6)();
+      if (by && (side ? by.v === v : by.v !== v) && Math.max(bw, bh) < t * 1.4) o.v = !v, Object.assign(o, frame([b.x0, b.y0, b.x1, b.y1], !v));
       walls.push(o); // one that no opening needs is dropped later
     });
     // Out to the true edge: soft edges and dark outlines belong to the wall
@@ -367,6 +384,35 @@ const PlanReader = (() => {
       if (step <= tOut * 2) o[k] = Math.round(o[k]) + s * step;
     }));
     return { walls, tIn, tOut, filled: true };
+  }
+
+  // Walls that run at an angle. They cannot be built, but the user has to hear of them.
+  // From points in the wall colour the longest straight way is measured in all directions:
+  // in a slanted wall it is much longer than the ways across, down and square to it.
+  function slantedWalls(mask, w, h, tIn, tOut) {
+    const most = Math.hypot(w, h), least = Math.max(4 * tOut, 0.03 * Math.max(w, h)), dirs = Array.from({ length: 60 }, (_, i) => [Math.cos(i * Math.PI / 60), Math.sin(i * Math.PI / 60)]), found = [], out = [];
+    const way = (x, y, dx, dy) => { let n = 0; while (n < most) { const i = Math.round(x + dx * (n + 1)), j = Math.round(y + dy * (n + 1)); if (i < 0 || j < 0 || i >= w || j >= h || !mask[j * w + i]) break; n++; } return n; };
+    const both = (x, y, [dx, dy]) => way(x, y, dx, dy) + way(x, y, -dx, -dy) + 1, step = Math.max(2, Math.floor(tIn / 2));
+    for (let y = step; y < h; y += step) for (let x = step; x < w; x += step) {
+      if (!mask[y * w + x] || found.length > 6000) continue;
+      const flat = Math.max(both(x, y, dirs[0]), both(x, y, dirs[30]));
+      if (flat > most / 4) continue;
+      let long = 0, at = 0;
+      for (let i = 0; i < 60; i++) { const n = both(x, y, dirs[i]); if (n > long) { long = n; at = i; } }
+      if (at % 30 < 4 || at % 30 > 26) continue; // under 12 degrees a thick straight wall looks the same
+      if (long < least || long < flat * 1.6) continue;
+      const [dx, dy] = dirs[at], thickness = both(x, y, [-dy, dx]);
+      if (thickness < tIn * 0.6 || thickness > tOut * 1.7 || long < thickness * 3) continue;
+      const a = way(x, y, dx, dy), b = way(x, y, -dx, -dy);
+      found.push({ long, p: [x, y], l: [x - dx * b, y - dy * b, x + dx * a, y + dy * a] });
+    }
+    found.sort((a, b) => b.long - a.long);
+    for (const f of found) {
+      if (out.length >= MOST.slanted) break;
+      const hit = out.find(({ l: [x0, y0, x1, y1], long }) => { const ux = (x1 - x0) / long, uy = (y1 - y0) / long, a = (f.p[0] - x0) * ux + (f.p[1] - y0) * uy, c = Math.abs((f.p[0] - x0) * uy - (f.p[1] - y0) * ux); return c < 1.6 * tOut && a > -2 * tOut && a < long + 2 * tOut; });
+      if (hit) hit.n++; else out.push({ ...f, n: 1 });
+    }
+    return out.filter(o => o.n * step * step > o.long * tIn * 0.3).map(o => o.l); // a line of points, not one lucky spot
   }
 
   // Connected areas of a mask, bigger than least pixels
@@ -637,17 +683,22 @@ const PlanReader = (() => {
   // ------------------------------------------------------------------- scale
   // Each room says how many pixels a metre is; the scale most rooms agree on wins.
   // Plans print sizes as width x length or the other way round, so both are tried.
-  function voteScale(rooms) {
+  // hint: what doors and walls say, for when one room stands against another
+  function voteScale(rooms, hint) {
     let best = null;
-    const all = rooms.flatMap(r => r.ways.flatMap(([X, Y]) => [[X / r.size[0], Y / r.size[1]], [X / r.size[1], Y / r.size[0]]])).filter(([a, b]) => a / b > 0.8 && a / b < 1.25);
+    rooms.forEach(r => { r.sizes = [r.l.size, ...(r.l.or ? [r.l.or] : [])].flatMap(([a, b], i) => [{ s: [a, b], i }, { s: [b, a], i }]); });
+    const all = rooms.flatMap(r => r.ways.flatMap(([X, Y]) => r.sizes.map(({ s }) => [X / s[0], Y / s[1]]))).filter(([a, b]) => a / b > 0.8 && a / b < 1.25);
     all.forEach(([sx, sy]) => {
-      const fit = rooms.map(r => r.ways.flatMap(([X, Y]) => [r.size, [r.size[1], r.size[0]]].map(s => { const x = X / s[0], y = Y / s[1], ex = Math.abs(x / sx - 1), ey = Math.abs(y / sy - 1); return { x: ex < 0.07 ? x : 0, y: ey < 0.07 ? y : 0, err: Math.min(ex, 0.2) + Math.min(ey, 0.2), size: s, r }; })).sort((a, b) => a.err - b.err)[0]);
-      const score = sum(fit, f => (f.x ? 1 : 0) + (f.y ? 1 : 0) + (f.x && f.y ? 1 : 0) - f.err);
+      const fit = rooms.map(r => r.ways.flatMap(([X, Y]) => r.sizes.map(({ s, i }) => { const x = X / s[0], y = Y / s[1], ex = Math.abs(x / sx - 1), ey = Math.abs(y / sy - 1); return { x: ex < 0.07 ? x : 0, y: ey < 0.07 ? y : 0, err: Math.min(ex, 0.2) + Math.min(ey, 0.2) + i * 0.004, size: s, r }; })).sort((a, b) => a.err - b.err)[0]);
+      const score = sum(fit, f => (f.x ? 1 : 0) + (f.y ? 1 : 0) + (f.x && f.y ? 1 : 0) - f.err) - Math.abs(Math.log(sx / sy)) * 0.5 - (hint ? Math.max(0, Math.abs(Math.log(Math.sqrt(sx * sy) / hint)) - 0.35) * 0.6 : 0);
       if (!best || score > best.score) best = { score, fit };
     });
     if (!best) return null;
     const xs = best.fit.filter(f => f.x).map(f => f.x), ys = best.fit.filter(f => f.y).map(f => f.y);
-    return xs.length && ys.length ? { x: median(xs), y: median(ys), votes: best.fit.filter(f => f.x && f.y).length, fit: best.fit } : null;
+    if (!xs.length || !ys.length) return null;
+    const by = best.fit.filter(f => f.x && f.y), one = Math.sqrt(median(xs) * median(ys)); // one room alone says nothing about a stretched picture
+    if (rooms.length === 1 && hint && Math.abs(Math.log(one / hint)) > 0.7) return null; // half or double of what doors and walls say
+    return { x: rooms.length === 1 ? one : median(xs), y: rooms.length === 1 ? one : median(ys), votes: by.length, rooms: by.map(f => f.r.l.name), fit: best.fit };
   }
 
   // Lengths printed beside a dimension line, measured between its end marks
@@ -700,7 +751,7 @@ const PlanReader = (() => {
     let labels = findLabels(lines);
 
     // Walls: filled ones first; pairs of lines when those do not make a building
-    const colour = wallColour(img, L, shade.paper, rough), solid = colour && solidWalls(growDark(img, maskOf(img, colour.col, colour.tol), colour.col, colour.tol), w, h, shade);
+    const colour = wallColour(img, L, shade.paper, rough), mask = colour && growDark(img, maskOf(img, colour.col, colour.tol), colour.col, colour.tol), solid = colour && solidWalls(mask, w, h, shade);
     let tooMany = false; // bricks, tiles or hatching: more pieces than any home has, and they take minutes
     const finish = f => { if (!f || !f.walls.length) return null; if (f.walls.length > PIECES * 2) { tooMany = true; return null; } const px = reader(img, L); const out = build(px, f, labels, { w, h, mid: shade.mid * 0.7 + shade.dark * 0.3 }, 12 + rough * 2.5, texts); if (out && out.tooMany) { tooMany = true; return null; } return out; };
     let got = finish(solid);
@@ -711,13 +762,16 @@ const PlanReader = (() => {
     let scale = got.scale && got.scale.votes >= 1 ? { ...got.scale, from: 'sizes' } : null;
     // Three or more dimension lines that agree are exact; room sizes are often rounded or measured to the middle of the wall
     if (dims && (dims.votes >= 3 || !scale || scale.votes < 2)) scale = { ...dims, from: 'dimensions' };
-    const round = v => +(v / k).toFixed(1);
+    const round = v => +(v / k).toFixed(1), slanted = solid && !tooMany ? slantedWalls(mask, w, h, solid.tIn, solid.tOut).map(l => l.map(round)) : [];
     return {
+      ...(slanted.length ? { slanted } : {}),
       size, angle,
       walls: got.walls.map(o => boxOf(o).map(round)),
       openings: got.openings.map(o => ({ type: o.type, rect: boxOf(o).map(round), leaf: o.leaf ? o.leaf.map(round) : null, sure: o.sure })),
       labels: got.labels.map(l => ({ name: l.name, x: round(l.x), y: round(l.y), size: l.size })),
-      scale: scale ? { x: +(scale.x / k).toFixed(3), y: +(scale.y / k).toFixed(3), from: scale.from } : { x: null, y: null, from: null }
+      ...(labels.plot ? { plot: labels.plot } : {}),
+      ...(got.outside.length ? { outside: got.outside.map(l => ({ name: l.name, x: round(l.x), y: round(l.y), size: l.size })) } : {}), // printed where there are no walls: parking, garden
+      scale: scale ? { x: +(scale.x / k).toFixed(3), y: +(scale.y / k).toFixed(3), from: scale.from, ...(scale.rooms && scale.from === 'sizes' ? { rooms: scale.rooms } : {}) } : { x: null, y: null, from: null }
     };
   }
 
@@ -730,7 +784,8 @@ const PlanReader = (() => {
     if (!walls.length) return null;
     if (walls.length > PIECES) return { tooMany: true };
     const edge = walls.map(boxOf), hull = [Math.min(...edge.map(b => b[0])), Math.min(...edge.map(b => b[1])), Math.max(...edge.map(b => b[2])), Math.max(...edge.map(b => b[3]))];
-    labels = labels.filter(l => l.x > hull[0] && l.x < hull[2] && l.y > hull[1] && l.y < hull[3]);
+    const inHull = l => l.x > hull[0] && l.x < hull[2] && l.y > hull[1] && l.y < hull[3], outside = labels.filter(l => !inHull(l) && known(l.name) && !/\b(one|two|three|each|every|per|for|with|unit)\b/i.test(l.name)); // "One bedroom with attached toilet" is a line of text, not a room
+    labels = labels.filter(inHull);
 
     // A picture cut through the building: two or more free walls end on one outer level. That line stands in for the missing walls
     const cutLines = [];
@@ -744,7 +799,8 @@ const PlanReader = (() => {
     // Pixels per metre: from the sizes at the names, else walls are taken as 0.11 to 0.23 m thick
     const clear = l => { const o = v => { const a = v ? l.y : l.x, c = v ? l.x : l.y; let lo = -Infinity, hi = Infinity; walls.forEach(q => { const f = frame(boxOf(q), v); if (c < f.c0 || c > f.c1) return; if (f.a1 <= a) lo = Math.max(lo, f.a1); else if (f.a0 >= a) hi = Math.min(hi, f.a0); }); return hi - lo; }; return [o(false), o(true)]; };
     const byThick = Math.sqrt(tIn * tOut) / (tOut > tIn * 1.4 ? 0.16 : 0.15), sized = labels.filter(l => l.size);
-    const first = voteScale(sized.map(l => ({ l, size: l.size, ways: [clear(l)].filter(p => p.every(Number.isFinite)) })).filter(r => r.ways.length));
+    const first = voteScale(sized.map(l => ({ l, size: l.size, ways: [clear(l)].filter(p => p.every(Number.isFinite)) })).filter(r => r.ways.length), byThick);
+    if (first) first.fit.forEach(f => { if (f.r.l.or && f.x && f.y) f.r.l.size = f.size; });
     let m = first && first.votes >= 2 && Math.sqrt(first.x * first.y) > byThick * 0.45 && Math.sqrt(first.x * first.y) < byThick * 2.2 ? Math.sqrt(first.x * first.y) : byThick;
     const sureM = m !== byThick;
 
@@ -854,10 +910,10 @@ const PlanReader = (() => {
       const r = after.list.find(o => o.labels.includes(l)), ways = [clear(l)].filter(p => p.every(Number.isFinite));
       if (r) ways.push(...waysOf(r));
       return { l, size: l.size, ways };
-    }).filter(r => r.ways.length), scale = voteScale(rooms);
-    if (scale) scale.fit.forEach(f => { f.r.l.size = f.size; }); // now [across, down the page]
+    }).filter(r => r.ways.length), scale = voteScale(rooms, m);
+    if (scale) scale.fit.forEach(f => { f.r.l.size = f.err < 0.2 ? f.size : null; }); // now [across, down the page]; one far off was misread
     const worth = sum(after.list, r => r.area) + 1, all = page.w * page.h;
-    return { walls, openings: keep, labels, scale, worth, weak: after.list.length < 3 || worth < all * 0.06 };
+    return { walls, openings: keep, labels, outside, scale, worth, weak: after.list.length < 3 || worth < all * 0.06 };
   }
 
   function groupsOf(items, joined) {
@@ -964,7 +1020,7 @@ const PlanReader = (() => {
   }
 
   // -------------------------------------------------------------------- plan
-  const ROOM_KINDS = ['living', 'bedroom', 'kitchen', 'bath', 'office', 'custom'], OPENINGS = ['door', 'window', 'open'], UNIT = 100; // worked out in centimetres
+  const ROOM_KINDS = ['living', 'bedroom', 'kitchen', 'bath', 'office', 'event', 'custom'], OPENINGS = ['door', 'window', 'open'], UNIT = 100; // worked out in centimetres
 
   // The draft, as the user corrected it, in metres from the top left corner of the building
   function toPlan(draft, rooms, { height } = {}) {
@@ -1010,7 +1066,9 @@ const PlanReader = (() => {
       const cut = r && r.cut ? { corner: r.cut.corner, w: m(r.cut.w), l: m(r.cut.l) } : null;
       out.push({ id: `room${out.length + 1}`, name: l.name, type: l.type, box: box.map(m), cut, area: +(area / UNIT / UNIT).toFixed(2), at: at.map(m) });
     });
+    const slanted = list(d.slanted).slice(0, MOST.slanted).filter(l => Array.isArray(l) && l.length === 4 && l.every(Number.isFinite)).map(l => [X(l[0]), Y(l[1]), X(l[2]), Y(l[3])].map((v, i) => m(lim(v, 0, size[i % 2]))));
     const plan = {
+      ...(slanted.length ? { slanted } : {}),
       size: size.map(m), height: Number.isFinite(height) ? lim(height, 2, 6) : 2.9,
       walls: walls.map(o => boxOf(o).map(m)).filter(isBox),
       openings: all.map(o => ({ type: o.type, rect: boxOf(o).map(m), leaf: o.leaf ? o.leaf.map(m) : null })).filter(o => isBox(o.rect)),
@@ -1038,7 +1096,7 @@ const PlanReader = (() => {
     return bad;
   }
 
-  return { read, regions, toPlan, check, parseLength, parseSize, roomType, MOST };
+  return { read, regions, toPlan, check, parseLength, parseSize, sizesOf, roomType, MOST };
 })();
 if (typeof module !== 'undefined') module.exports = PlanReader;
 // Started as a worker by planscreen.js: one picture in, one draft out

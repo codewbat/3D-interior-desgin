@@ -2,7 +2,13 @@
 // "IN THIS ROOM": the summary in the View panel, typed over to change the room
 // ============================================================================
 const SEATS = { sofa_3: 3, sofa_2: 2, royal_sofa: 2, bench: 3, banquet_set: 8 };
-const seatsOf = it => (/chair|stool|pouf/.test(it.t) ? 1 : SEATS[it.t] || 0);
+// New kinds of sofa are counted by their width, 60 cm for each person between the arms
+function seatsOf(it) {
+  const def = Furniture.ITEMS[it.t] || {}, { family } = def, size = def.size && Furniture.sizeOf(it), seats = (Furniture.optionOf(def, it.o) || {}).seats ?? def.seats;
+  if (seats !== undefined) return seats;
+  if (SEATS[it.t]) return SEATS[it.t];
+  return family === 'sofa' ? Math.max(1, Math.round((size[0] - 0.3) / 0.6)) : family === 'chair' || /chair|stool|pouf/.test(it.t) ? 1 : 0;
+}
 const countSeats = () => sceneState.items.reduce((n, it) => n + seatsOf(it), 0);
 
 // Both sides grow or shrink together, so the room keeps its shape
@@ -23,7 +29,7 @@ function setSeats(want) {
   const before = countSeats();
   let now = before;
   if (want > now) {
-    const kinds = sceneState.items.filter(it => /chair|stool/.test(it.t) && it.t !== 'armchair').map(it => it.t), often = t => kinds.filter(k => k === t).length;
+    const kinds = sceneState.items.filter(it => isChair(it.t) && it.t !== 'pouf' && !isOff(it.t)).map(it => it.t), often = t => kinds.filter(k => k === t).length;
     const kind = kinds.length ? kinds.reduce((a, b) => (often(b) > often(a) ? b : a)) : sceneState.roomType === 'office' ? 'office_chair' : 'dining_chair';
     while (now < want) {
       const it = addItem(kind);

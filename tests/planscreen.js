@@ -232,5 +232,46 @@ test('the limits are the same in the reader, here and in the home', () => {
   const line = /MOST = (\{[^}]*\})/.exec(fs.readFileSync(path.join(__dirname, '..', 'home.js'), 'utf8'))[1], { room, ...rest } = plain(E.MOST);
   assert.deepStrictEqual(rest, vm.runInNewContext(`(${line})`) && plain(vm.runInNewContext(`(${line})`)));
 });
+
+// ---- home or venue
+const rooms3 = () => [['', 'custom', 40, null], ['Kitchen', 'kitchen', 300, null], ['Hall', 'living', 200, null]].map(([label, type, side], i) => ({ label, type, own: null, typed: false, guess: false, box: [i * 400, 0, i * 400 + side, side], area: side * side / 100 }));
+test('in a venue the largest hall is the event hall, and clear names stay', () => {
+  const list = rooms3(); E.guess(house({ venue: { guests: null } }), list); assert.deepStrictEqual(list.map(r => r.type), ['custom', 'kitchen', 'event']); assert.strictEqual(list[2].guess, true);
+  const own = rooms3(); own[0].type = 'event'; own[0].typed = true; E.guess(house({ venue: { guests: null } }), own); assert.deepStrictEqual(own.map(r => r.type), ['event', 'kitchen', 'custom']); // the user chose
+});
+test('guests and slanted walls survive cleaning, a finished plan and undo', () => {
+  const d = house({ venue: { guests: 250.4 }, slanted: [[1, 2, 3, 4], [1, 2]] }); same(d.venue, { guests: 250 }); same(d.slanted, [[1, 2, 3, 4]]); same(house({ venue: { guests: 'many' } }).venue, { guests: null }); assert.ok(!('venue' in house()) && !('slanted' in house()));
+  const back = E.fromPlan({ size: [10, 8], walls: [], openings: [], rooms: [], venue: { guests: 90 }, slanted: [[1, 1, 2, 2]] }); same(back.venue, { guests: 90 }); same(back.slanted, [[250, 250, 350, 350]]);
+  const h = E.history(house()); h.change(x => { x.venue = { guests: 40 }; }); h.undo(); assert.ok(!h.doc.venue); h.redo(); same(h.doc.venue, { guests: 40 });
+});
+test('guests that fit are worked out from the halls', () => { assert.strictEqual(E.guestsFor([{ type: 'event', area: 345 }, { type: 'kitchen', area: 500 }]), 90); assert.strictEqual(E.guestsFor([]), 10); });
+
+// ---- photos of a plan. The sheet is 1.4 times as wide as high, seen by a camera at an angle
+const camera = (W, H, tilt, turn, far = 2.1) => (u, v) => {
+  let x = (u - 0.5) * 1.4, y = v - 0.5, z = 0; [y, z] = [y * Math.cos(tilt), y * Math.sin(tilt)]; [x, z] = [x * Math.cos(turn) + z * Math.sin(turn), -x * Math.sin(turn) + z * Math.cos(turn)];
+  return [W / 2 + W * 1.1 * x / (z + far), H / 2 + W * 1.1 * y / (z + far)];
+};
+const corners = at => [at(0, 0), at(1, 0), at(1, 1), at(0, 1)];
+function photo(at, W = 640, H = 480) { // grey table, white sheet with a dark band at u 0.2 to 0.3, light falling off to the right
+  const data = new Uint8ClampedArray(W * H * 4), q = corners(at), inside = (x, y, [a, b, c, d]) => [[a, b], [b, c], [c, d], [d, a]].every(([p, r]) => (r[0] - p[0]) * (y - p[1]) - (r[1] - p[1]) * (x - p[0]) >= 0), band = [at(0.2, 0.2), at(0.3, 0.2), at(0.3, 0.8), at(0.2, 0.8)];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = (inside(x, y, q) ? (inside(x, y, band) ? 25 : 235) : 60) * (1 - 0.35 * x / W); data.set([v, v, v * 0.9, 255], (y * W + x) * 4); }
+  return { data, width: W, height: H };
+}
+test('the four corners of the sheet land in the corners, and the middle in the middle', () => { const at = camera(640, 480, 0.4, -0.25), p = E.onPhoto(corners(at)); [[0, 0], [1, 0], [1, 1], [0, 1], [0.5, 0.5], [0.2, 0.7]].forEach(([u, v]) => { const a = p.at(u, v), b = at(u, v); near(a[0], b[0]); near(a[1], b[1]); }); });
+test('the shape of the sheet comes back from the perspective', () => [[0.4, -0.25], [0.5, 0.3], [-0.35, 0.35], [0, 0]].forEach(([a, b]) => { const s = E.paperShape(corners(camera(640, 480, a, b)), 640, 480); assert.ok(Math.abs(s - 1.4) < 0.02, `${a} ${b}: ${s}`); }));
+test('the sheet is found in the photo, also with a corner cut off by its edge', () => {
+  [camera(640, 480, 0.4, -0.25), camera(640, 480, 0.3, 0.2, 1.72)].forEach((at, k) => { const q = E.findPaper(photo(at)), want = corners(at); assert.ok(q, `photo ${k}: nothing found`); q.forEach((p, i) => assert.ok(Math.hypot(p[0] - want[i][0], p[1] - want[i][1]) < 8, `photo ${k}, corner ${i}: ${p} for ${want[i]}`)); if (k) assert.ok(want.some(([x, y]) => x < 0 || y < 0 || x > 640 || y > 480), 'no corner is cut off'); });
+});
+test('a scan or a drawing without a table around it is left alone', () => {
+  const plain = photo(() => [0, 0]); plain.data.fill(250); assert.strictEqual(E.findPaper(plain), null);
+  for (let y = 100; y < 380; y++) for (let x = 100; x < 540; x++) if (x < 115 || x > 525 || y < 115 || y > 365) plain.data.set([20, 20, 20, 255], (y * 640 + x) * 4);
+  assert.strictEqual(E.findPaper(plain), null);
+});
+test('straightened: the band is upright, and the shadow is gone', () => {
+  const at = camera(640, 480, 0.4, -0.25), s = E.flatten(E.straighten(photo(at), corners(at))), tone = (u, v) => s.data[(Math.floor(v * s.height) * s.width + Math.floor(u * s.width)) * 4 + 1];
+  assert.ok(Math.abs(s.width / s.height - 1.4) < 0.03);
+  [0.25, 0.5, 0.75].forEach(v => { assert.ok(tone(0.25, v) < 80, 'the band is not dark'); [0.17, 0.33, 0.6, 0.95].forEach(u => assert.ok(tone(u, v) > 215, `paper at ${u}, ${v}: ${tone(u, v)}`)); });
+});
+test('corners that cross or lie on one line are refused', () => { const q = [[10, 10], [90, 10], [90, 90], [10, 90]]; assert.ok(E.goodQuad(q, 100, 100)); assert.ok(!E.goodQuad([q[1], q[0], q[2], q[3]], 100, 100)); assert.ok(!E.goodQuad([[10, 10], [50, 50], [90, 90], [10, 90]], 100, 100)); });
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

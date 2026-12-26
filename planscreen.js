@@ -11,8 +11,8 @@
 //   measured : which directions the person measured; the scale of those stays
 // ============================================================================
 const PlanEdit = (() => {
-  const KINDS = ['door', 'window', 'open'], TYPES = ['living', 'bedroom', 'kitchen', 'bath', 'office', 'custom'];
-  const MOST = { size: 100, walls: 800, openings: 300, rooms: 60, room: 0.5 }; // the same as in home.js and planread.js
+  const KINDS = ['door', 'window', 'open'], TYPES = ['living', 'bedroom', 'kitchen', 'bath', 'office', 'event', 'custom'];
+  const MOST = { size: 100, walls: 800, openings: 300, rooms: 60, guests: 5000, slanted: 40, room: 0.5 }; // the same as in home.js and planread.js
   const EDIT_SCALE = 100, EDIT_MARGIN = 150; // a finished home: pixels per metre, and room to draw around it
   const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e6;
   const list = v => (Array.isArray(v) ? v : []);
@@ -25,13 +25,17 @@ const PlanEdit = (() => {
   function clean(d) {
     d = d && typeof d === 'object' ? d : {};
     const s = d.scale && typeof d.scale === 'object' ? d.scale : {}, ok = v => (num(v) && v > 0 ? v : null), size = list(d.size);
-    const x = ok(s.x), y = ok(s.y);
+    const x = ok(s.x), y = ok(s.y), slanted = list(d.slanted).filter(l => Array.isArray(l) && l.length === 4 && l.every(num)).map(l => [...l]).slice(0, MOST.slanted);
     return {
+      ...(d.venue && typeof d.venue === 'object' ? { venue: { guests: num(d.venue.guests) ? Math.round(Math.min(MOST.guests, Math.max(1, d.venue.guests))) : null } } : {}), // null: as many as fit well
+      ...(slanted.length ? { slanted } : {}),
       size: [ok(size[0]) || 1000, ok(size[1]) || 1000],
       walls: list(d.walls).map(box).filter(r => r && r[2] > r[0] && r[3] > r[1]).slice(0, 2 * MOST.walls),
       openings: list(d.openings).map(o => { const rect = o && box(o.rect); return rect && KINDS.includes(o.type) ? { type: o.type, rect, leaf: point(o.leaf), sure: o.sure !== false } : null; }).filter(Boolean).slice(0, 2 * MOST.openings),
       labels: list(d.labels).filter(l => l && num(l.x) && num(l.y) && text(l.name)).map(l => ({ name: text(l.name), x: l.x, y: l.y, size: point(l.size) })).slice(0, 120),
-      scale: { x: x || y, y: y || x, from: x || y ? (['sizes', 'dimensions'].includes(s.from) ? s.from : 'sizes') : null },
+      scale: { x: x || y, y: y || x, from: x || y ? (['sizes', 'dimensions', 'guess', 'said'].includes(s.from) ? s.from : 'sizes') : null, ...(x || y ? { ...(num(s.error) ? { error: Math.min(0.5, Math.max(0, s.error)) } : {}), rooms: list(s.rooms).map(n => text(n)).filter(Boolean).slice(0, 60) } : {}) },
+      ...(point(d.plot) ? { plot: point(d.plot) } : {}),
+      ...(list(d.outside).length ? { outside: list(d.outside).filter(l => l && num(l.x) && num(l.y) && text(l.name)).map(l => ({ name: text(l.name), x: l.x, y: l.y })).slice(0, 20) } : {}),
       angle: num(d.angle) ? d.angle : 0,
       named: list(d.named).filter(n => n && point(n.at)).map(n => ({ at: point(n.at), name: text(n.name) || null, type: TYPES.includes(n.type) ? n.type : null, id: /^[a-z0-9]{4,20}$/.test(n.id) ? n.id : null })).slice(0, 120),
       measured: { x: !!(d.measured && d.measured.x), y: !!(d.measured && d.measured.y) }
@@ -43,6 +47,7 @@ const PlanEdit = (() => {
     plan = plan && typeof plan === 'object' ? plan : {};
     const px = v => (num(v) ? v * EDIT_SCALE + EDIT_MARGIN : NaN), all = r => list(r).map(px), size = list(plan.size);
     return clean({
+      venue: plan.venue, slanted: list(plan.slanted).map(all),
       size: [0, 1].map(i => (num(size[i]) ? size[i] * EDIT_SCALE + 2 * EDIT_MARGIN : null)),
       walls: list(plan.walls).map(all), scale: { x: EDIT_SCALE, y: EDIT_SCALE, from: 'sizes' },
       openings: list(plan.openings).map(o => o && { type: o.type, rect: all(o.rect), leaf: o.leaf ? all(o.leaf) : null, sure: true }),
@@ -265,6 +270,7 @@ const PlanEdit = (() => {
   // What a room without a name may be, from its size, doors and windows. Marked as a guess.
   function guess(doc, rooms) {
     const blank = r => !r.own && !r.label && !r.typed, first = [...rooms].sort((p, q) => q.area - p.area)[0], has = t => rooms.some(r => r.type === t);
+    if (doc.venue) return eventRooms(rooms);
     if (!doc.scale.x) return rooms;
     const glass = new Map(), doors = new Map(), hall = new Set();
     doc.openings.forEach(o => beside(rooms, o.rect).forEach(r => { if (o.type === 'window') glass.set(r, (glass.get(r) || 0) + metres(doc, axis(o.rect), longOf(o.rect))); else { doors.set(r, (doors.get(r) || 0) + 1); if (o.type === 'open' || doors.get(r) > 2) hall.add(r); } })); // a small space with a passage or many doors is a corridor
@@ -275,6 +281,118 @@ const PlanEdit = (() => {
       if (type) { r.type = type; r.guess = true; }
     });
     return rooms;
+  }
+
+  // In a venue the largest area is the event hall, and so is any other hall more than half
+  // as large. What the user chose, and rooms with a clear name such as Kitchen, stay.
+  function eventRooms(rooms) {
+    const size = r => (r.box[2] - r.box[0]) * (r.box[3] - r.box[1]), free = rooms.filter(r => !r.typed && ['living', 'custom'].includes(r.type)).sort((p, q) => size(q) - size(p)), chosen = rooms.some(r => r.typed && r.type === 'event');
+    free.forEach((r, i) => { const hall = !chosen && (!i || (r.type === 'living' && size(r) > size(free[0]) / 2)); r.type = hall ? 'event' : 'custom'; r.guess = hall; });
+    return rooms;
+  }
+  // Guests at round tables, with a stage and an aisle: about 3.7 m2 for each
+  const guestsFor = rooms => Math.min(MOST.guests, Math.max(10, Math.round(rooms.filter(r => r.type === 'event').reduce((n, r) => n + (r.area || 0), 0) / 37) * 10));
+
+  // ------------------------------------------------- a photo of a plan, taken at an angle
+  // quad: the corners of the paper in the photo, [x, y] each: top left, top right, bottom right, bottom left
+  const OUTER = 0.12; // a corner may be this far outside the photo, as a part of its size
+  function goodQuad(q, W, H) {
+    const turn = i => { const [a, b, c] = [0, 1, 2].map(k => q[(i + k) % 4]); return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]); };
+    return q.length === 4 && [0, 1, 2, 3].every(i => turn(i) > W * H * 0.002);
+  }
+  // Where a point u, v (0 to 1) of the paper is in the photo
+  function onPhoto([[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) {
+    const dx1 = x1 - x2, dx2 = x3 - x2, sx = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, sy = y0 - y1 + y2 - y3, n = dx1 * dy2 - dx2 * dy1, g = (sx * dy2 - dx2 * sy) / n, h = (dx1 * sy - sx * dy1) / n;
+    const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+    return { g, h, a, b, d, e, x0, y0, at: (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + x0) / w, (d * u + e * v + y0) / w]; } };
+  }
+  // Width of the paper against its height, from how its sides run together. The middle of
+  // the photo is taken as the middle of the lens; without a clear answer the sides decide.
+  function paperShape(q, W, H) {
+    const far = (p, r) => Math.hypot(p[0] - r[0], p[1] - r[1]), sides = (far(q[0], q[1]) + far(q[3], q[2])) / (far(q[0], q[3]) + far(q[1], q[2]));
+    const m = onPhoto(q.map(([x, y]) => [x - W / 2, y - H / 2])), p = [m.a, m.d, m.g], r = [m.b, m.e, m.h], f2 = -(p[0] * r[0] + p[1] * r[1]) / (p[2] * r[2]), side = Math.max(W, H);
+    if (!Number.isFinite(f2) || f2 < (side * 0.4) ** 2 || f2 > (side * 4) ** 2) return sides;
+    const shape = Math.sqrt(((p[0] ** 2 + p[1] ** 2) / f2 + p[2] ** 2) / ((r[0] ** 2 + r[1] ** 2) / f2 + r[2] ** 2));
+    return shape > sides / 1.6 && shape < sides * 1.6 ? shape : sides;
+  }
+  // The paper alone, seen from straight above: { data, width, height }
+  function straighten({ data, width: W, height: H }, q, side = 2000) {
+    const far = (i, j) => Math.hypot(q[i][0] - q[j][0], q[i][1] - q[j][1]), shape = paperShape(q, W, H), long = Math.min(side, Math.max(1600, far(0, 1), far(1, 2), far(2, 3), far(3, 0)));
+    const width = Math.max(20, Math.round(shape >= 1 ? long : long * shape)), height = Math.max(20, Math.round(shape >= 1 ? long / shape : long)), out = new Uint8ClampedArray(width * height * 4), { at } = onPhoto(q);
+    for (let j = 0, o = 0; j < height; j++) for (let i = 0; i < width; i++, o += 4) {
+      const [px, py] = at((i + 0.5) / width, (j + 0.5) / height);
+      if (px < 0 || py < 0 || px > W || py > H) { out[o] = out[o + 1] = out[o + 2] = out[o + 3] = 255; continue; } // the photo does not show it: empty paper
+      const x = Math.min(W - 1.001, Math.max(0, px - 0.5)), y = Math.min(H - 1.001, Math.max(0, py - 0.5)), x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, k = (y0 * W + x0) * 4;
+      for (let c = 0; c < 3; c++) out[o + c] = (data[k + c] * (1 - fx) + data[k + 4 + c] * fx) * (1 - fy) + (data[k + W * 4 + c] * (1 - fx) + data[k + W * 4 + 4 + c] * fx) * fy;
+      out[o + 3] = 255;
+    }
+    return { data: out, width, height };
+  }
+  // Takes shadows and lamp light off the paper: each place is measured against the paper around it
+  function flatten({ data, width: W, height: H }) {
+    const cell = Math.max(8, Math.round(Math.max(W, H) / 40)), nx = Math.ceil(W / cell), ny = Math.ceil(H / cell), light = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const hist = new Uint32Array(256); let n = 0;
+      for (let y = j * cell; y < Math.min(H, (j + 1) * cell); y += 2) for (let x = i * cell; x < Math.min(W, (i + 1) * cell); x += 2) { const k = (y * W + x) * 4; hist[(data[k] * 77 + data[k + 1] * 150 + data[k + 2] * 29) >> 8]++; n++; }
+      let v = 255; for (let left = n * 0.2; v > 0 && (left -= hist[v]) > 0;) v--;
+      light[j * nx + i] = v;
+    }
+    const around = (src, f) => src.map((_, k) => { const i = k % nx, j = (k / nx) | 0, all = []; for (let y = Math.max(0, j - 1); y <= Math.min(ny - 1, j + 1); y++) for (let x = Math.max(0, i - 1); x <= Math.min(nx - 1, i + 1); x++) all.push(src[y * nx + x]); return f(all); });
+    let paper = around(light, a => Math.max(...a)); // a cell full of wall takes the light of its neighbours
+    for (let i = 0; i < 2; i++) paper = around(paper, a => a.reduce((n, v) => n + v, 0) / a.length);
+    for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) {
+      const gx = Math.min(nx - 1.001, Math.max(0, (x + 0.5) / cell - 0.5)), gy = Math.min(ny - 1.001, Math.max(0, (y + 0.5) / cell - 0.5)), i = gx | 0, j = gy | 0, fx = gx - i, fy = gy - j, at = (a, b) => paper[Math.min(ny - 1, b) * nx + Math.min(nx - 1, a)];
+      const l = Math.max(30, (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy);
+      for (let c = 0; c < 3; c++) data[o + c] = data[o + c] / l * 250;
+    }
+    return { data, width: W, height: H };
+  }
+  // The corners of a bright sheet on something darker, or null when the picture is all paper
+  function findPaper({ data, width: W, height: H }) {
+    const step = Math.max(1, Math.max(W, H) / 320), w = Math.floor(W / step), h = Math.floor(H / step), L = new Uint8Array(w * h), hist = new Float64Array(256);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = (Math.floor((y + 0.5) * step) * W + Math.floor((x + 0.5) * step)) * 4, v = (data[k] * 77 + data[k + 1] * 150 + data[k + 2] * 29) >> 8; L[y * w + x] = v; hist[v]++; }
+    let best = 0, level = 128, n0 = 0, s0 = 0; // the level that parts bright and dark best
+    const all = w * h, total = hist.reduce((n, c, v) => n + c * v, 0);
+    for (let v = 0; v < 255; v++) { n0 += hist[v]; s0 += hist[v] * v; const n1 = all - n0; if (!n0 || !n1) continue; const d = (s0 / n0 - (total - s0) / n1) ** 2 * n0 * n1; if (d > best) { best = d; level = v; } }
+    // The largest bright area; the drawing on the paper only makes holes in it
+    const seen = new Uint8Array(all); let sheet = [];
+    for (let s = 0; s < all; s++) {
+      if (seen[s] || L[s] <= level) continue;
+      const area = [s]; seen[s] = 1;
+      for (let i = 0; i < area.length; i++) { const k = area[i], x = k % w; [x ? k - 1 : -1, x < w - 1 ? k + 1 : -1, k - w, k + w].forEach(n => { if (n >= 0 && n < all && !seen[n] && L[n] > level) { seen[n] = 1; area.push(n); } }); }
+      if (area.length > sheet.length) sheet = area;
+    }
+    const most = f => sheet.reduce((a, k) => { const v = f(k % w, (k / w) | 0); return v > a[0] ? [v, k] : a; }, [-Infinity, 0])[1], pick = f => { const k = most(f); return [k % w + 0.5, ((k / w) | 0) + 0.5]; };
+    if (!sheet.length) return null;
+    const q = [pick((x, y) => -x - y), pick((x, y) => x - y), pick((x, y) => x + y), pick((x, y) => y - x)];
+    if (!goodQuad(q, w, h)) return null;
+    const size = Math.abs(q.reduce((n, p, i) => { const r = q[(i + 1) % 4]; return n + p[0] * r[1] - r[0] * p[1]; }, 0)) / 2, inQuad = (x, y) => q.every((p, i) => { const r = q[(i + 1) % 4]; return (r[0] - p[0]) * (y - p[1]) - (r[1] - p[1]) * (x - p[0]) > -2 * Math.hypot(r[0] - p[0], r[1] - p[1]); });
+    let inBright = 0, inAll = 0, outBright = 0, outAll = 0;
+    for (let k = 0; k < all; k++) { const on = L[k] > level; if (inQuad(k % w + 0.5, ((k / w) | 0) + 0.5)) { inAll++; if (on) inBright++; } else { outAll++; if (on) outBright++; } }
+    if (size < all * 0.12 || outAll < all * 0.04 || inBright < inAll * 0.6 || outBright > outAll * 0.25) return null;
+    // The light may have hidden a corner, or the photo cut it off: a straight line along each side finds it again
+    const tone = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? null : L[(y | 0) * w + (x | 0)]), reach = Math.max(w, h) * 0.05;
+    const edges = q.map((p, i) => {
+      const r = q[(i + 1) % 4], len = Math.hypot(r[0] - p[0], r[1] - p[1]), ux = (r[0] - p[0]) / len, uy = (r[1] - p[1]) / len, points = []; // inside is on the side (-uy, ux)
+      for (let t = 0.08; t < 0.93; t += 0.02) {
+        const x = p[0] + ux * len * t, y = p[1] + uy * len * t;
+        let top = 24, at = null;
+        for (let s = -reach; s <= reach; s += 0.5) { const side = v => { const a = [1, 2, 3].map(n => tone(x - uy * (s + v * n), y + ux * (s + v * n))); return a.includes(null) ? null : (a[0] + a[1] + a[2]) / 3; }, a = side(1), b = side(-1); if (a !== null && b !== null && a > level * 0.8 && a - b > top) { top = a - b; at = s; } }
+        if (at !== null) points.push([t * len, at]);
+      }
+      if (points.length < 12) return null;
+      const slopes = []; // of all pairs: the middle one is not disturbed by a few wrong points
+      points.forEach((a, m) => points.slice(m + 8).forEach(b => slopes.push((b[1] - a[1]) / (b[0] - a[0]))));
+      const mid = v => v.sort((a, b) => a - b)[v.length >> 1], k = mid(slopes), c = mid(points.map(([a, b]) => b - k * a));
+      return { x: p[0] - uy * c, y: p[1] + ux * c, dx: ux - uy * k, dy: uy + ux * k };
+    });
+    const better = q.map((p, i) => {
+      const a = edges[(i + 3) % 4], b = edges[i], n = a && b && a.dx * b.dy - a.dy * b.dx;
+      if (!n || Math.abs(n) < 0.3) return p;
+      const t = ((b.x - a.x) * b.dy - (b.y - a.y) * b.dx) / n, c = [a.x + a.dx * t, a.y + a.dy * t];
+      return c[0] > -w * OUTER && c[1] > -h * OUTER && c[0] < w * (1 + OUTER) && c[1] < h * (1 + OUTER) ? c : p;
+    });
+    return (goodQuad(better, w, h) ? better : q).map(([x, y]) => [x * step, y * step]);
   }
 
   // What a home cannot hold, in words
@@ -336,11 +454,11 @@ const PlanEdit = (() => {
     return h;
   }
 
-  return { TYPES, clean, fromPlan, text, toPlan, toScreen, fit, zoom, textBox, pictureSize, planLook, typedLength, axis, longOf, thickOf, middle, metres, pixels, wallThickness, lineThickness, spot, openingLength, placeOpening, setKind, moveOpening, remove, hit, straight, addWall, addLine, setScale, tidy, withNames, roomsOf, describe, nameRoom, cutBox, holds, beside, doorless, guess, tooMuch, leftOut, keepIds, extent, MOST, openToOutside, history };
+  return { OUTER, goodQuad, onPhoto, paperShape, straighten, flatten, findPaper, guestsFor, TYPES, clean, fromPlan, text, toPlan, toScreen, fit, zoom, textBox, pictureSize, planLook, typedLength, axis, longOf, thickOf, middle, metres, pixels, wallThickness, lineThickness, spot, openingLength, placeOpening, setKind, moveOpening, remove, hit, straight, addWall, addLine, setScale, tidy, withNames, roomsOf, describe, nameRoom, cutBox, holds, beside, doorless, guess, tooMuch, leftOut, keepIds, extent, MOST, openToOutside, history };
 })();
 
 const PlanScreen = (() => {
-  const E = PlanEdit, HEIGHT = 2.9, LONG_SIDE = 2000, PAGES = 12, MB = 1024 * 1024;
+  const E = PlanEdit, HEIGHT = 2.9, HALL_HEIGHT = 4.5, LONG_SIDE = 2000, PHOTO_SIDE = 3600, PAGES = 12, MB = 1024 * 1024;
   const PDF_CODE = ['https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e'];
   const PDF_WORKER = ['https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js', 'sha384-SnzOobpRMLXZ52iJvZm/C0fYw0OQemTXzTjIsdsfMcrCtCEe9qgzxTd3RSklO5x2'];
   const KIND_NAMES = { door: 'Door', window: 'Window', open: 'Opening' };
@@ -354,8 +472,8 @@ const PlanScreen = (() => {
     ['open', 'Opening', 'M3 9h4v6H3zM17 9h4v6h-4zM10 12h.01M14 12h.01', 'Click a wall to open a passage there, or click a door to take only the door out.'],
     ['measure', 'Measure', 'M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4', 'Drag along something you know the length of.']
   ];
-  let ui = null, hist = null, rooms = [], view = null, tool = 'select', selected = null, drag = null, ghost = null, measuring = null, job = 0;
-  let home = null, picture = null, pdf = null, fitted = true, frame = 0, saidUntil = 0, busy = false, reading = null, notice = null; // reading: the worker; notice: what went wrong while reading
+  let ui = null, hist = null, rooms = [], shownSlant = 0, view = null, tool = 'select', selected = null, drag = null, ghost = null, measuring = null, job = 0;
+  let home = null, picture = null, pdf = null, fitted = true, photo = null, quad = null, frame = 0, saidUntil = 0, busy = false, reading = null, notice = null; // reading: the worker; notice: what went wrong while reading
   const doc = () => hist.doc;
 
   const NS = 'http://www.w3.org/2000/svg';
@@ -381,22 +499,26 @@ const PlanScreen = (() => {
       pages: el('div', { className: 'plan-pages', role: 'group', 'aria-label': 'Pages' }), more: act('Show more pages', () => showPages()), read: act('Read this page', () => readPage(), 'btn btn-primary'), pageNote: el('p', { className: 'note' }),
       tools: el('div', { className: 'plan-tools', role: 'group', 'aria-label': 'Tools' }), hint: el('p', { className: 'plan-hint', role: 'status' }), bar: el('div', { className: 'plan-bar panel', hidden: true }),
       art: svg('svg', { 'aria-hidden': 'true', 'data-no-translate': '' }), warnings: el('div', { className: 'plan-warnings' }), rooms: el('div', { className: 'plan-rooms' }), total: el('span', { className: 'note' }),
-      name: el('input', { className: 'field', maxLength: 40 }), furnish: el('input', { type: 'checkbox', checked: true, on: { change: () => fillWarnings() } }), go: act('Make it 3D', finish, 'btn btn-primary btn-block')
+      name: el('input', { className: 'field', maxLength: 40 }), corners: el('div', { className: 'plan-corners', hidden: true }), bend: act('Straighten photo', () => { if (mayLeave()) askCorners(quad || E.findPaper(photo.x.getImageData(0, 0, photo.c.width, photo.c.height))); }),
+      guests: el('input', { className: 'field', type: 'number', min: 1, max: E.MOST.guests, step: 10, inputMode: 'numeric', on: { change: () => { const n = parseInt(ui.guests.value, 10); edit(d => { if (d.venue) d.venue.guests = n > 0 ? Math.min(n, E.MOST.guests) : null; }); fillWarnings(); }, keydown: e => { if (e.key === 'Enter') ui.guests.blur(); } } }), furnish: el('input', { type: 'checkbox', checked: true, on: { change: () => fillWarnings() } }), go: act('Make it 3D', finish, 'btn btn-primary btn-block')
     };
     ui.wait.append(ui.done, ui.skip);
     ui.drop = el('div', { className: 'plan-drop' }, sign('M6 3h8l4 4v14H6zM14 3v4h4M9 17v-6h6v6zM12 11v3'), el('strong', { text: 'Drop a floor plan here' }), el('span', { className: 'note', text: 'PDF up to 30 MB, PNG or JPG up to 20 MB' }), ui.pick);
     ui.chooser = el('div', { className: 'plan-pagebox', hidden: true }, el('h4', { className: 'section-title', text: 'Which page has the plan?' }), ui.pages, ui.pageNote, el('div', { className: 'plan-row' }, ui.read, ui.more));
-    ui.file = el('div', { className: 'plan-file' }, el('div', { className: 'plan-file-in' }, ui.problem, ui.drop, ui.wait, ui.chooser, el('p', { className: 'note plan-private' }, icon('lock'), el('span', { text: 'The file stays on this device.' }))));
+    ui.file = el('div', { className: 'plan-file' }, el('div', { className: 'plan-file-in' }, ui.problem, ui.drop, ui.wait, ui.chooser, ui.corners, el('p', { className: 'note plan-private' }, icon('lock'), el('span', { text: 'The file stays on this device.' }))));
 
     TOOLS.forEach(([id, name, d, hint]) => ui.tools.append(el('button', { type: 'button', className: 'plan-tool', title: hint, 'data-plan-tool': id, on: { click: () => setTool(id) } }, sign(d), el('span', { text: name }))));
     ui.stage = el('div', { className: 'plan-stage', tabIndex: 0, role: 'group', 'aria-label': 'Plan. The lists beside it hold the same rooms, walls and doors.' }, ui.art);
     const zooms = el('div', { className: 'plan-zoom panel' }, button('btn-close', 'Zoom in', () => zoomBy(1.4), icon('plus')), button('btn-close', 'Zoom out', () => zoomBy(1 / 1.4), sign('M5 12h14')), button('btn-close', 'Show the whole plan', fitAll, sign('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')));
     ui.parts = part('Doors, windows and openings', 'opening');
     ui.walls = part('Walls', 'wall');
-    ui.nameRow = el('label', {}, el('span', { className: 'field-label', text: 'Name of the home' }), ui.name);
-    ui.furnishRow = el('label', { className: 'switch-row' }, el('span', { text: 'Add basic furniture' }), ui.furnish, el('span', { className: 'slider' }));
+    ui.ask = PlanAsk.panel({ doc, rooms: () => rooms, edit, measure: () => setTool('measure'), reader: PlanReader });
+    ui.nameRow = el('label', {}, ui.nameLabel = el('span', { className: 'field-label', text: 'Name of the home' }), ui.name);
+    ui.guestRow = el('label', { className: 'plan-guests' }, el('span', { text: 'Guests' }), ui.guests);
+    ui.kinds = el('div', { className: 'home-views plan-kind', role: 'group', 'aria-label': 'What the plan is of' }, ...[['home', 'Home'], ['venue', 'Event venue']].map(([id, text]) => el('button', { type: 'button', className: 'home-chip', 'data-kind': id, text, on: { click: () => setVenue(id === 'venue') } })));
+    ui.furnishRow = el('label', { className: 'switch-row' }, ui.furnishText = el('span', { text: 'Add basic furniture' }), ui.furnish, el('span', { className: 'slider' }));
     ui.check = el('div', { className: 'plan-check', hidden: true }, el('div', { className: 'plan-view' }, ui.tools, el('div', { className: 'plan-frame' }, ui.stage, ui.hint, zooms, ui.bar)),
-      el('div', { className: 'plan-side' }, ui.scroll = el('div', { className: 'plan-scroll' }, ui.warnings, el('section', { className: 'custom-section' }, el('div', { className: 'row-between' }, el('h4', { className: 'section-title', text: 'Rooms' }), ui.total), ui.rooms), ui.parts.box, ui.walls.box),
+      el('div', { className: 'plan-side' }, ui.scroll = el('div', { className: 'plan-scroll' }, el('div', { className: 'plan-what' }, ui.kinds, ui.guestRow, ui.bend), ui.ask.node, ui.warnings, el('section', { className: 'custom-section' }, el('div', { className: 'row-between' }, el('h4', { className: 'section-title', text: 'Rooms' }), ui.total), ui.rooms), ui.parts.box, ui.walls.box),
         el('div', { className: 'plan-end' }, ui.nameRow, ui.furnishRow, ui.go)));
     ui.dialog = el('dialog', { id: 'plan-screen', className: 'plan-modal', 'aria-labelledby': 'plan-title' },
       el('div', { className: 'drawer-header' }, ui.title, ui.other, ui.undo, ui.redo, button('btn-close', 'Close', leave, icon('close'))), ui.file, ui.check, ui.input);
@@ -427,6 +549,8 @@ const PlanScreen = (() => {
     ui.drop.hidden = phase !== 'file';
     ui.wait.hidden = phase !== 'wait';
     ui.chooser.hidden = phase !== 'pages';
+    ui.corners.hidden = phase !== 'corners';
+    ui.bend.hidden = phase !== 'check' || !!home || !photo;
     ui.other.hidden = phase === 'file' || (phase === 'check' && !!home);
     ui.undo.hidden = ui.redo.hidden = phase !== 'check';
     ui.title.textContent = title;
@@ -434,12 +558,12 @@ const PlanScreen = (() => {
   const waiting = text => { show('wait', 'Home from a plan'); ui.problem.hidden = true; ui.wait.querySelector('strong').textContent = text; ui.done.hidden = ui.skip.hidden = true; };
   function stopReading() { if (reading) reading(null); PlanWords.stop(); }
   const problem = text => { ui.problem.textContent = text; ui.problem.hidden = !text; };
-  function chooseFile(text = '') { job++; stopReading(); closePdf(); hist = null; show('file', 'Home from a plan'); problem(text); ui.pick.focus(); }
+  function chooseFile(text = '') { job++; stopReading(); closePdf(); hist = photo = quad = null; show('file', 'Home from a plan'); problem(text); ui.pick.focus(); }
 
   // ==================================================================== a file comes in
   async function takeFile(file) {
     const mine = ++job, still = () => mine === job;
-    stopReading(); closePdf(); notice = null;
+    stopReading(); closePdf(); notice = photo = quad = null;
     waiting('Opening the file');
     try {
       if (!file.size) throw plainError('This file is empty.');
@@ -449,19 +573,79 @@ const PlanScreen = (() => {
       const isPdf = String.fromCharCode(...bytes.subarray(0, 1024)).includes('%PDF-'), size = E.pictureSize(bytes);
       if (!isPdf && !size) throw plainError('This is not a PDF, PNG or JPG file.');
       if (!isPdf && file.size > 20 * MB) throw plainError('This picture is larger than 20 MB.');
-      ui.name.value = homeName(file.name);
+      ui.name.value = Home.freeName(homeName(file.name));
       if (isPdf) { await openPdf(bytes, still); return; }
       if (!(size[0] > 0 && size[1] > 0) || size[0] * size[1] > 1.2e8) throw plainError('This picture has too many dots. Save it smaller and try again.');
       const image = await createImageBitmap(new Blob([bytes])).catch(() => { throw plainError('This picture is damaged and cannot be opened.'); });
-      const k = Math.min(1, LONG_SIDE / Math.max(image.width, image.height)), page = paper(image.width * k, image.height * k);
-      page.x.imageSmoothingQuality = 'high';
-      page.x.drawImage(image, 0, 0, page.c.width, page.c.height);
+      const sheetOf = most => { const k = Math.min(1, most / Math.max(image.width, image.height)), p = paper(image.width * k, image.height * k); p.x.imageSmoothingQuality = 'high'; p.x.drawImage(image, 0, 0, p.c.width, p.c.height); return p; };
+      const page = sheetOf(LONG_SIDE), large = sheetOf(PHOTO_SIDE); // the paper may be only a part of the photo
       image.close();
-      if (still()) await readPicture(page, [], still);
+      if (!still()) return;
+      photo = large;
+      const sheet = E.findPaper(large.x.getImageData(0, 0, large.c.width, large.c.height));
+      if (sheet) askCorners(sheet); else await readPicture(page, [], still);
     } catch (e) {
       if (!still()) return;
       chooseFile(e.plain ? e.message : 'The file could not be opened. Try another file, or a picture of the plan.');
     }
+  }
+
+  // A photo of a plan: the user puts four corners on the paper, or on a frame around the plan
+  function askCorners(found) {
+    const { width: W, height: H } = photo.c, names = ['Top left corner', 'Top right corner', 'Bottom right corner', 'Bottom left corner'], mine = ++job, still = () => mine === job;
+    stopReading(); hist = null; notice = null;
+    const q = (found || [[0.08, 0.08], [0.92, 0.08], [0.92, 0.92], [0.08, 0.92]].map(([x, y]) => [x * W, y * H])).map(p => [...p]);
+    const box = svg('svg', { viewBox: `0 0 ${W} ${H}`, 'data-no-translate': '' }), area = svg('path', { class: 'plan-sheet' }), glass = el('canvas', { className: 'plan-glass-round', width: 132, height: 132, hidden: true, 'aria-hidden': 'true' });
+    const holder = el('div', { className: 'plan-photo', style: `aspect-ratio: ${W} / ${H}; --shape: ${W / H}` }, photo.c, box, glass), said = el('p', { className: 'note', role: 'status' });
+    const go = async straight => {
+      if (!still()) return;
+      try {
+        waiting(straight ? 'Straightening the photo' : 'Reading the walls');
+        await painted();
+        if (!still()) return;
+        quad = q;
+        const k = Math.min(1, LONG_SIDE / Math.max(W, H));
+        let page = paper(W * k, H * k);
+        if (straight) { const s = E.flatten(E.straighten(photo.x.getImageData(0, 0, W, H), q, LONG_SIDE)); const m = Math.round(Math.max(s.width, s.height) * 0.02); page = paper(s.width + 2 * m, s.height + 2 * m); page.x.putImageData(new ImageData(s.data, s.width, s.height), m, m); } else page.x.drawImage(photo.c, 0, 0, page.c.width, page.c.height);
+        await readPicture(page, [], still);
+      } catch (e) { if (still()) chooseFile(e.plain ? e.message : 'The photo could not be read. Try another one, taken from straight above.'); }
+    };
+    const use = el('button', { type: 'button', className: 'btn btn-primary', text: 'Straighten', on: { click: () => go(true) } });
+    const dots = names.map((name, i) => svg('circle', { class: 'plan-corner', tabindex: 0, role: 'button', 'aria-label': `${name}. Move it with the arrow keys.` }));
+    const place = (i, x, y) => { q[i] = [clamp(x, -E.OUTER * W, (1 + E.OUTER) * W), clamp(y, -E.OUTER * H, (1 + E.OUTER) * H)]; draw(); };
+    function draw() {
+      const px = W / (box.clientWidth || 600), ok = E.goodQuad(q, W, H);
+      area.setAttribute('d', `M${q.map(p => p.join(' ')).join('L')}Z`);
+      area.setAttribute('stroke-width', 2 * px);
+      dots.forEach((d, i) => { d.setAttribute('cx', q[i][0]); d.setAttribute('cy', q[i][1]); d.setAttribute('r', 13 * px); d.setAttribute('stroke-width', 3 * px); });
+      use.disabled = !ok;
+      said.textContent = ok ? '' : 'The four corners must go around the plan in order.';
+    }
+    // The finger hides the corner, so the place under it is shown larger in the corner of the picture
+    function magnify(i) {
+      glass.hidden = i === null;
+      if (i === null) return;
+      const [x, y] = q[i], c = glass.getContext('2d'), r = 33 * W / (box.clientWidth || 600);
+      glass.classList.toggle('right', x < W / 2);
+      c.fillStyle = '#333'; c.fillRect(0, 0, 132, 132);
+      c.drawImage(photo.c, x - r, y - r, 2 * r, 2 * r, 0, 0, 132, 132);
+      c.strokeStyle = '#0fa3b1'; c.lineWidth = 2; c.beginPath(); c.moveTo(66, 46); c.lineTo(66, 86); c.moveTo(46, 66); c.lineTo(86, 66); c.stroke();
+    }
+    dots.forEach((d, i) => {
+      let from = null;
+      const at = e => { const b = box.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * W, (e.clientY - b.top) / b.height * H]; };
+      const end = () => { from = null; magnify(null); };
+      d.addEventListener('pointerdown', e => { e.preventDefault(); d.focus({ preventScroll: true }); store(() => d.setPointerCapture(e.pointerId)); const [x, y] = at(e); from = [q[i][0] - x, q[i][1] - y]; magnify(i); });
+      d.addEventListener('pointermove', e => { if (!from) return; const [x, y] = at(e); place(i, x + from[0], y + from[1]); magnify(i); });
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => d.addEventListener(t, end));
+      d.addEventListener('keydown', e => { const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], n = W / (box.clientWidth || 600) * (e.shiftKey ? 10 : 2); if (!by) return; e.preventDefault(); place(i, q[i][0] + by[0] * n, q[i][1] + by[1] * n); });
+    });
+    box.append(area, ...dots);
+    ui.corners.replaceChildren(el('h4', { className: 'section-title', text: 'Put the corners on the corners of the paper' }), el('p', { className: 'note', text: 'The photo is then made straight, as if taken from above. The outer corners of the building work too.' }), holder, said, el('div', { className: 'plan-row' }, use, el('button', { type: 'button', className: 'btn btn-outline', text: 'Use it as it is', on: { click: () => go(false) } })));
+    show('corners', 'Straighten the photo');
+    problem('');
+    draw();
+    use.focus();
   }
   const paper = (w, h) => { const c = el('canvas', { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) }), x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return { c, x }; };
   // A camera's file name is no name for a home
@@ -549,7 +733,7 @@ const PlanScreen = (() => {
   }
   // The reader works beside the page, so Close and Skip answer at once and a hard picture can be given up.
   // Gives the draft, or null when it was stopped or took too long.
-  const READ_LIMIT = 15000;
+  const READ_LIMIT = 30000;
   function readWalls(input) {
     const src = (document.querySelector('script[src*="planread.js"]') || {}).src;
     let worker = null;
@@ -583,6 +767,7 @@ const PlanScreen = (() => {
       } catch (e) { if (!still()) return; console.warn('Names not read:', e); notice = { text: 'The names in the picture were not read. That needs the internet the first time.' }; }
       if (!still()) return;
     }
+    if (draft && draft.walls && draft.walls.length) PlanAsk.fill(draft, PlanReader); // no size read: a guess stands in for it
     const start = E.clean(draft && draft.walls ? draft : { size: [width, height] });
     // The reader straightens crooked scans; the picture under its walls has to turn with them
     let sheet = page.c;
@@ -593,6 +778,7 @@ const PlanScreen = (() => {
     }
     const blob = await new Promise(done => sheet.toBlob(done, 'image/jpeg', 0.88));
     if (!still()) return;
+    if (asVenue) start.venue = { guests: null };
     check(start, blob && URL.createObjectURL(blob));
   }
 
@@ -605,7 +791,7 @@ const PlanScreen = (() => {
     view = null; selected = null; drag = null; ghost = null; measuring = null; fitted = true; setBusy(false);
     show('check', home ? 'Change the plan' : 'Check the plan');
     ui.nameRow.hidden = ui.furnishRow.hidden = !!home;
-    ui.go.textContent = home ? 'Update the home' : 'Make it 3D';
+    ui.go.textContent = goText();
     ui.rooms.replaceChildren(); ui.roomRows = [];
     ui.parts.box.open = ui.walls.box.open = false;
     ui.check.scrollTop = ui.scroll.scrollTop = 0;
@@ -629,12 +815,23 @@ const PlanScreen = (() => {
 
   // Every edit goes through here: one undo step, then rooms, lists and picture again
   function edit(fn) { const out = hist.change(fn); refresh(); return out; }
+  const goText = () => (!home ? 'Make it 3D' : doc().venue ? 'Update the venue' : 'Update the home');
+  function setVenue(on) { if (on === !!doc().venue) return; edit(d => { if (on) d.venue = { guests: null }; else delete d.venue; }); }
+  function fillKind() {
+    const { venue } = doc();
+    ui.kinds.querySelectorAll('button').forEach(b => { const on = (b.dataset.kind === 'venue') === !!venue; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
+    ui.guestRow.hidden = !venue;
+    if (venue && document.activeElement !== ui.guests) ui.guests.value = venue.guests || (doc().scale.x && rooms.some(r => r.type === 'event') ? E.guestsFor(rooms) : '');
+    ui.nameLabel.textContent = venue ? 'Name of the venue' : 'Name of the home';
+    ui.furnishText.textContent = venue ? 'Add stage, tables and furniture' : 'Add basic furniture';
+    if (!busy) ui.go.textContent = goText();
+  }
   function step(way) { drag = null; measuring = null; if (hist[way]()) { selected = null; refresh(); } }
   function refresh() {
     try { rooms = E.roomsOf(doc(), PlanReader); } catch (e) { console.warn('Rooms not found:', e); rooms = []; }
     ui.undo.disabled = !hist.canUndo;
     ui.redo.disabled = !hist.canRedo;
-    fillWarnings(); fillRooms(); ui.parts.fill(); ui.walls.fill(); fillBar(); draw();
+    fillKind(); fillWarnings(); fillRooms(); ui.parts.fill(); ui.walls.fill(); fillBar(); draw();
   }
 
   // -------------------------------------------------------------------- the side list
@@ -643,7 +840,8 @@ const PlanScreen = (() => {
     if (notice && (!notice.walls || !d.walls.length)) warn(notice.text, null, null, !!notice.walls);
     if (!d.walls.length) warn('No walls were found. Draw them on the picture.', 'Draw walls', () => setTool('wall'), true);
     else if (!rooms.length) warn('No closed room yet. Draw the walls that are missing.', 'Draw walls', () => setTool('wall'), true);
-    if (!d.scale.x) warn('The size is not known yet. Measure one thing you know the length of.', 'Measure', () => setTool('measure'), true);
+    if (home) ui.ask.node.hidden = true; else ui.ask.fill();
+    (d.outside || []).slice(0, 3).forEach(l => warn(`“${E.tidy(l.name)}” has no walls around it and is left out. Draw walls to make it a room.`, 'Draw walls', () => setTool('wall')));
     const much = E.tooMuch(d, rooms);
     much.forEach(text => warn(text, /measured/.test(text) ? 'Measure' : null, () => setTool('measure'), true));
     [['door', 'door'], ['window', 'window'], ['open', 'opening']].forEach(([type, word]) => {
@@ -655,6 +853,11 @@ const PlanScreen = (() => {
     if (asks.length) out.push(el('div', { className: 'plan-row' }, ...asks));
     if (d.walls.length) E.openToOutside(d, rooms).slice(0, 3).forEach(l => warn(`“${E.tidy(l.name)}” is open to the outside. Close it with a wall.`, 'Show', () => { setTool('wall'); lookAt([l.x, l.y]); }));
     if (d.scale.x && blank.length && ui.furnish.checked && !home) warn('Choose what each room is, or it stays empty.', 'Show', () => showRoom(blank[0]));
+    if (d.venue && rooms.length && !rooms.some(r => r.type === 'event')) warn('No room is an event hall. Choose “Event hall” for the room with the stage.', 'Show', () => showRoom([...rooms].sort((a, b) => boxArea(b) - boxArea(a))[0]));
+    if (d.slanted) {
+      const n = d.slanted.length;
+      warn(n === 1 ? '1 slanted wall was seen but not read. The dashed line shows it. Only straight walls can be built.' : `${n} slanted walls were seen but not read. The dashed lines show them. Only straight walls can be built.`, 'Show', () => { const [x0, y0, x1, y1] = d.slanted[shownSlant++ % n]; lookAt([(x0 + x1) / 2, (y0 + y1) / 2]); });
+    }
     E.doorless(d, rooms).slice(0, 3).forEach(r => warn(`“${r.name}” has no door.`, 'Add door', () => { setTool('door'); lookAt(r.at); }));
     if (rooms.small) warn(rooms.small === 1 ? '1 area is narrower than 0.5 m and is left out.' : `${rooms.small} areas are narrower than 0.5 m and are left out.`);
     ui.warnings.replaceChildren(...out);
@@ -671,7 +874,7 @@ const PlanScreen = (() => {
   function showRoom(r) { const i = rooms.indexOf(r); if (i < 0) return; select({ kind: 'room', i }, true, true); ui.roomRows[i].box.scrollIntoView({ block: 'nearest' }); ui.roomRows[i].type.focus(); }
   function roomRow(i) {
     const name = el('input', { className: 'field', maxLength: 40, 'aria-label': 'Room name', on: { change: () => { if (name.value !== rooms[i].name) edit(d => E.nameRoom(d, rooms[i], { name: name.value })); name.value = rooms[i].name; }, keydown: e => { if (e.key === 'Enter') name.blur(); } } });
-    const type = el('select', { className: 'field', 'aria-label': 'Room type', on: { change: () => edit(d => E.nameRoom(d, rooms[i], { type: type.value })) } }, ...E.TYPES.map(t => el('option', { value: t, text: t === 'custom' ? 'Other room' : ROOM_TYPES[t].name })));
+    const type = el('select', { className: 'field', 'aria-label': 'Room type', on: { change: () => edit(d => E.nameRoom(d, rooms[i], { type: type.value })) } }, ...E.TYPES.map(t => el('option', { value: t, text: t === 'custom' ? 'Other room' : t === 'event' ? 'Event hall' : ROOM_TYPES[t].name })));
     const guess = el('div', { className: 'plan-guess' }, el('span', { text: 'The type is a guess.' }), el('button', { type: 'button', className: 'btn btn-outline', text: 'This is right', on: { click: () => { edit(d => E.nameRoom(d, rooms[i], { type: rooms[i].type })); type.focus(); } } }));
     const size = el('p', { className: 'note' }), split = el('div', { className: 'plan-split' }, el('span', { className: 'note', text: 'Two names in one open area. Draw a room line or a wall between them to get two rooms.' }), el('button', { type: 'button', className: 'btn btn-outline', text: 'Draw a room line', on: { click: () => { setTool('line'); lookAt(rooms[i].at); } } }));
     const box = el('div', { className: 'plan-room', on: { focusin: () => { if (tool === 'select') select({ kind: 'room', i }); } } }, el('div', { className: 'plan-room-top' }, name, type), guess, size, split);
@@ -909,6 +1112,7 @@ const PlanScreen = (() => {
     if (lit) { out.push(rectAt(lit.box, 'plan-lit')); const c = cutBox(lit); if (c) out.push(rectAt(c, 'plan-unlit')); }
     d.walls.forEach(r => out.push(rectAt(r, 'plan-wall')));
     d.openings.forEach((o, i) => drawOpening(o, drag && drag.kind === 'slide' && drag.under.i === i && drag.rect, out));
+    (d.slanted || []).forEach(([x0, y0, x1, y1]) => out.push(pathOf(`M${x0} ${y0}L${x1} ${y1}`, 'plan-slanted')));
     rooms.forEach(r => drawName(r, px, out));
     d.openings.filter(o => !o.sure).forEach(o => { const [x, y] = E.middle(o.rect); out.push(svg('circle', { cx: x, cy: y, r: 9 * px, class: 'plan-ask' }), Object.assign(svg('text', { x, y: y + 4.5 * px, 'font-size': 13 * px, class: 'plan-ask-text' }), { textContent: '?' })); });
     const around = (r, cls) => { const m = 4 * px; out.push(rectAt([r[0] - m, r[1] - m, r[2] + m, r[3] + m], cls)); };
@@ -969,16 +1173,17 @@ const PlanScreen = (() => {
     if (busy || ui.go.disabled) return;
     const mine = hist;
     setBusy(true);
-    ui.go.textContent = 'Building the home';
+    ui.go.textContent = doc().venue ? 'Building the venue' : 'Building the home';
     const d = doc(), was = home;
     try {
       await painted();
       if (hist !== mine) return;
-      const plan = PlanReader.toPlan({ size: d.size, walls: d.walls, openings: d.openings, labels: d.labels, scale: d.scale, angle: d.angle }, rooms.map(r => ({ name: r.name, type: r.type, at: r.at })), { height: (was && was.height) || HEIGHT });
+      const plan = PlanReader.toPlan({ size: d.size, walls: d.walls, openings: d.openings, labels: d.labels, scale: d.scale, angle: d.angle, slanted: d.slanted }, rooms.map(r => ({ name: r.name, type: r.type, at: r.at })), { height: was && was.venue === !!d.venue ? was.height : d.venue ? HALL_HEIGHT : HEIGHT });
+      if (d.venue) plan.venue = { guests: d.venue.guests || E.guestsFor(rooms) };
       if (!plan || !Array.isArray(plan.rooms) || !plan.rooms.length) throw new Error('no rooms');
       const lost = E.leftOut(plan, rooms, d);
       if (lost.length && !confirm(`These rooms cannot be built and are left out: ${lost.join(', ')}. Go on?`)) throw plainError('Nothing was built. Check the walls around the rooms that were left out.');
-      const args = { name: E.text(ui.name.value, 40) || 'My home', plan, furnish: ui.furnish.checked };
+      const args = { name: E.text(ui.name.value, 40) || Home.freeName(d.venue ? 'My venue' : 'My home'), plan, furnish: ui.furnish.checked };
       const made = await (was ? Home.replan(was.id, E.keepIds(plan, rooms, d)) : Home.create(args));
       if (hist !== mine) return; // closed in the meantime
       if (made === false || made === null) throw plainError('The home could not be saved. This browser may be out of space.');
@@ -987,20 +1192,21 @@ const PlanScreen = (() => {
       console.warn('Home not made:', e);
       if (hist !== mine) return;
       setBusy(false);
-      ui.go.textContent = was ? 'Update the home' : 'Make it 3D';
+      ui.go.textContent = goText();
       refresh();
       say(e.plain ? e.message : 'The home could not be made. Check the walls and try again.');
     }
   }
 
   function open() { if (!ui) build(); if (!ui.dialog.open) ui.dialog.showModal(); }
-  function start() { open(); home = null; ui.name.value = 'My home'; ui.furnish.checked = true; chooseFile(); }
+  let asVenue = false; // started from the event card of the start page
+  function start(venue) { open(); home = null; asVenue = venue === true; ui.name.value = Home.freeName(asVenue ? 'My venue' : 'My home'); ui.furnish.checked = true; chooseFile(); }
   function editHome(h) {
     const plan = h && h.plan;
     open();
-    home = { id: h.id, height: plan && plan.height >= 2 && plan.height <= 15 ? plan.height : HEIGHT };
+    home = { id: h.id, height: plan && plan.height >= 2 && plan.height <= 15 ? plan.height : HEIGHT, venue: !!(plan && plan.venue) };
     job++; notice = null;
     check(E.fromPlan(plan), null);
   }
-  return { start, edit: editHome };
+  return { start, startVenue: () => start(true), edit: editHome };
 })();

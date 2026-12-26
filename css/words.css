@@ -1,0 +1,16 @@
+/* "Which one?": numbers on the items, and the same numbers above the prompt */
+.which-tag {
+  position: fixed; z-index: 40; transform: translate(-50%, -50%);
+  width: 40px; height: 40px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 17px; font-weight: 700;
+  box-shadow: 0 0 0 3px #fff, 0 3px 10px rgba(0, 0, 0, .35);
+}
+.which-tag:hover { background: var(--accent-hover); }
+.which-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
+  width: fit-content; max-width: 100%; margin: 0 auto; padding: 8px 10px 8px 16px;
+  border-radius: 14px; background: var(--surface); box-shadow: 0 4px 18px rgba(0, 0, 0, .22);
+}
+.which-bar span { margin-right: 6px; font-weight: 500; }
+.which-bar .chip { background: var(--surface-sunk); }
+.which-bar .chip:hover { background: var(--accent-tint); }

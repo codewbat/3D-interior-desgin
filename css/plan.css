@@ -148,3 +148,25 @@
   .plan-bar .plan-kinds .b-tab-btn2 { min-height: 38px; }
   .plan-pages { grid-template-columns: 1fr 1fr; }
 }
+
+/* Home or venue */
+.plan-what { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 14px; }
+.plan-guests { display: flex; align-items: center; gap: 8px; }
+.plan-guests[hidden] { display: none; }
+.plan-guests .field { width: 92px; }
+.plan-slanted { fill: none; stroke: #b3261e; stroke-width: 3; stroke-dasharray: 9 6; vector-effect: non-scaling-stroke; pointer-events: none; }
+
+/* Straightening a photo */
+.plan-corners { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.plan-corners[hidden] { display: none; }
+.plan-corners .section-title { font-size: 19px; text-align: center; }
+.plan-photo { position: relative; margin: 36px 0 20px; width: min(100% - 24px, calc(var(--shape) * max(240px, 100dvh - 330px))); touch-action: none; user-select: none; -webkit-user-select: none; }
+.plan-photo > canvas:first-child { display: block; width: 100%; height: 100%; border-radius: 8px; }
+.plan-photo > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.plan-sheet { fill: rgba(15, 163, 177, .14); stroke: var(--accent); }
+.plan-corner { fill: rgba(255, 255, 255, .55); stroke: var(--accent); cursor: grab; touch-action: none; }
+.plan-corner:active { cursor: grabbing; }
+.plan-corner:focus-visible { outline: none; fill: var(--accent); }
+.plan-glass-round { position: absolute; top: 8px; left: 8px; width: 132px; height: 132px; border-radius: 50%; border: 3px solid #fff; box-shadow: var(--shadow); pointer-events: none; }
+.plan-glass-round.right { left: auto; right: 8px; }
+.plan-glass-round[hidden] { display: none; }

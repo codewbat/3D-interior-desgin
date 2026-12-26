@@ -39,27 +39,27 @@ const ROOM_TYPES = {
     name: 'Living room', note: 'Sofa, TV, dining corner', hint: 'Try “ek plant add karo” or “sofa blue karo”',
     room: { width: 5.6, length: 4.8, height: 2.9, floorStyle: 'hardwood_walnut', wallColor: 0xece5d8, priceFloor: true },
     limits: { width: [2.4, 14], length: [2.4, 14], height: [2.3, 5] },
-    budgetINR: 300000, theme: 'daylight',
+    budgetINR: 350000, theme: 'daylight',
     items: [
       ['rug', 0, 0.1, 90], ['sofa_3', -2.2, 0.1, 90, 0x2f4b5c], ['armchair', -0.5, -1.75, 0, 0xc9b79c], ['armchair', 0.75, -1.75, 0, 0xc9b79c],
-      ['coffee_table', -0.35, 0.1, 90], ['tv_unit', 2.5, 0.1, -90], ['side_table', -2.4, 1.3, 0], ['floor_lamp', -2.4, -1.5, 0],
+      ['coffee_table', -0.35, 0.1, 90], ['tv_unit', 2.5, 0.1, -90], ['side_table', -2.4, 1.42, 0], ['floor_lamp', -2.4, -1.5, 0],
       ['plant_fig', 2.35, -1.9, 0], ['plant_snake', -2.35, 2.05, 0], ['ceiling_fan', 0, 0, 0],
       ['window', 'n', 0.1, 0xeae4d8], ['wall_art', 'w', 0.1], ['door', 's', 1.6, 0x9a6b43], ['split_ac', 'n', -2.0]
     ],
-    ideas: [['Blue sofa', 'sofa blue karo'], ['Add a bookshelf', 'bookshelf add karo'], ['Add a mandir', 'mandir add karo'], ['Remove the rug', 'rug hata do'], ['Fit to ₹1.5 lakh', 'budget 1.5 lakh, fit to budget']]
+    ideas: [['Blue sofa', 'sofa blue karo'], ['Add a bookshelf', 'bookshelf add karo'], ['Add a mandir', 'mandir add karo'], ['Remove the rug', 'rug hata do'], ['Fit to ₹2.5 lakh', 'budget 2.5 lakh, fit to budget']]
   },
   bedroom: {
     name: 'Bedroom', note: 'Bed, wardrobe, dressing table', hint: 'Try “wardrobe white karo”',
     room: { width: 4.6, length: 4.4, height: 2.9, floorStyle: 'hardwood_walnut', wallColor: 0xdfe3dc, priceFloor: true },
     limits: { width: [2.4, 12], length: [2.4, 12], height: [2.3, 5] },
-    budgetINR: 250000, theme: 'daylight',
+    budgetINR: 300000, theme: 'daylight',
     items: [
       ['rug', 0, 0.35, 0], ['bed_double', 0, -1.0, 0, 0x8a9a86], ['nightstand', -1.25, -1.95, 0], ['nightstand', 1.25, -1.95, 0],
-      ['wardrobe', -1.98, 0.6, 90, 0xc9a377], ['dresser', 2.05, 0.4, -90, 0xc9a377], ['pouf', 1.45, 0.4, 0], ['floor_lamp', 1.95, -1.9, 0],
+      ['wardrobe', -1.98, 0.15, 90, 0xc9a377], ['dresser', 2.05, 0.4, -90, 0xc9a377], ['pouf', 1.45, 0.4, 0], ['floor_lamp', 1.95, -1.9, 0],
       ['plant_monstera', 1.8, 1.65, 0], ['ceiling_fan', 0, 0.2, 0],
       ['wall_art', 'n', 0], ['window', 'e', -0.9, 0xeae4d8], ['door', 's', -1.5, 0x9a6b43], ['split_ac', 'n', 1.4]
     ],
-    ideas: [['White wardrobe', 'wardrobe white karo'], ['Add a study table', 'study table add karo'], ['Make it 14 × 12 ft', 'room 14x12 feet'], ['Pink walls', 'walls pink'], ['Fit to ₹1.5 lakh', 'budget 1.5 lakh, fit to budget']]
+    ideas: [['White wardrobe', 'wardrobe white karo'], ['Add a study table', 'study table add karo'], ['Make it 14 × 12 ft', 'room 14x12 feet'], ['Pink walls', 'walls pink'], ['Fit to ₹2.5 lakh', 'budget 2.5 lakh, fit to budget']]
   },
   cafe: {
     name: 'Cafe', note: 'Counter, tables, bar stools', hint: 'Try “2 round table add karo”',
@@ -72,7 +72,7 @@ const ROOM_TYPES = {
       ['cafe_table', -2.3, 3.0, 0], ['crossback_chair', -2.3, 2.25, 0], ['crossback_chair', -2.3, 3.75, 180],
       ['cafe_table', 0.2, 0.9, 0], ['crossback_chair', -0.55, 0.9, 90], ['crossback_chair', 0.95, 0.9, -90],
       ['cafe_table', 0.2, 3.3, 0], ['crossback_chair', -0.55, 3.3, 90], ['crossback_chair', 0.95, 3.3, -90],
-      ['sofa_2', 3.0, 1.2, -90, 0xb5583f], ['coffee_table', 1.95, 1.2, 90], ['plant_fig', 3.05, 3.9, 0], ['plant_monstera', -3.0, 1.6, 0],
+      ['sofa_2', 3.0, 1.2, -90, 0xb5583f], ['coffee_table', 1.95, 1.2, 90], ['plant_fig', 3.05, 3.15, 0], ['plant_monstera', -3.0, 1.6, 0],
       ['window', 'w', -1.6, 0xeae4d8], ['window', 'e', -1.4, 0xeae4d8], ['wall_shelf', 'n', -1.0], ['wall_art', 'e', 1.2], ['door', 's', 2.4, 0x5b3a26],
       ['ring_light', -2.3, 1.6, 0], ['ring_light', 0.2, 2.1, 0], ['bar_light', -0.6, -2.2, 0]
     ],
@@ -82,20 +82,20 @@ const ROOM_TYPES = {
     name: 'Kitchen', note: 'Counter, fridge, shelves', hint: 'Try “fridge black karo”',
     room: { width: 3.6, length: 3.2, height: 2.9, floorStyle: 'italian_white_marble', wallColor: 0xf4f3ef, priceFloor: true },
     limits: { width: [0.8, 12], length: [0.8, 12], height: [2.3, 5] },
-    budgetINR: 200000, theme: 'daylight',
+    budgetINR: 250000, theme: 'daylight',
     items: [
       ['kitchen', -0.5, -1.28, 0, 0x7f8c79], ['fridge', 1.4, -1.25, 0], ['cafe_table', 1.1, 0.7, 0], ['dining_chair', 1.1, 0, 0, 0xc9b79c], ['dining_chair', 1.1, 1.3, 180, 0xc9b79c],
       ['wall_shelf', 'w', 0.3], ['window', 'e', -0.2, 0xeae4d8], ['door', 's', -1.1, 0x9a6b43]
     ],
-    ideas: [['Black fridge', 'fridge black karo'], ['Add shelves', 'wall shelf add karo'], ['Green walls', 'walls green'], ['Fit to ₹1.5 lakh', 'budget 1.5 lakh, fit to budget']]
+    ideas: [['Black fridge', 'fridge black karo'], ['Add shelves', 'wall shelf add karo'], ['Green walls', 'walls green'], ['Fit to ₹1.8 lakh', 'budget 1.8 lakh, fit to budget']]
   },
   bath: {
     name: 'Bathroom', note: 'Toilet, basin, shower', hint: 'Try “mirror add karo”',
     room: { width: 1.8, length: 2.6, height: 2.7, floorStyle: 'italian_white_marble', wallColor: 0xbfd0d9, priceFloor: true },
     limits: { width: [0.8, 8], length: [0.8, 8], height: [2.1, 5] },
-    budgetINR: 80000, theme: 'daylight',
+    budgetINR: 100000, theme: 'daylight',
     items: [['toilet', -0.5, -0.93, 0], ['basin', 0.62, 0.35, -90], ['shower', 0.42, -0.83, 0], ['mirror', 'e', 0.35], ['door', 's', -0.25, 0xf1efea]],
-    ideas: [['Add a mirror', 'mirror add karo'], ['White walls', 'walls white'], ['Add a plant', 'plant add karo'], ['Fit to ₹50,000', 'budget 50000, fit to budget']]
+    ideas: [['Add a mirror', 'mirror add karo'], ['White walls', 'walls white'], ['Add a plant', 'plant add karo'], ['Fit to ₹75,000', 'budget 75000, fit to budget']]
   },
   custom: {
     name: 'Custom room', note: 'Start empty, set your own size', hint: 'Try “room 20x15 feet” or “sofa add karo”',

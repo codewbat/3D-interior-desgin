@@ -98,16 +98,16 @@ const HINDI = {
   ideas: {
     'Emerald curtains': 'गहरे हरे पर्दे', 'Ring chandeliers': 'रिंग झूमर', 'Dark wood floor': 'गहरी लकड़ी का फ़र्श', '300 guests, ₹30 lakh': '300 मेहमान, ₹30 लाख', 'No flowers': 'फूल नहीं',
     '4 more desks': '4 और डेस्क', 'Add a sofa': 'सोफ़ा जोड़ें', 'Green walls': 'हरी दीवारें', 'Make it 40 × 30 ft': '40 × 30 फ़ीट करें', 'Fit to ₹8 lakh': '₹8 लाख में फिट करें',
-    'Blue sofa': 'नीला सोफ़ा', 'Add a bookshelf': 'बुकशेल्फ़ जोड़ें', 'Add a mandir': 'मंदिर जोड़ें', 'Remove the rug': 'कालीन हटाएं', 'Fit to ₹1.5 lakh': '₹1.5 लाख में फिट करें',
+    'Blue sofa': 'नीला सोफ़ा', 'Add a bookshelf': 'बुकशेल्फ़ जोड़ें', 'Add a mandir': 'मंदिर जोड़ें', 'Remove the rug': 'कालीन हटाएं', 'Fit to ₹2.5 lakh': '₹2.5 लाख में फिट करें', 'Fit to ₹1.8 lakh': '₹1.8 लाख में फिट करें',
     'White wardrobe': 'सफ़ेद अलमारी', 'Add a study table': 'स्टडी टेबल जोड़ें', 'Make it 14 × 12 ft': '14 × 12 फ़ीट करें', 'Pink walls': 'गुलाबी दीवारें',
-    'Black fridge': 'काला फ़्रिज', 'Add shelves': 'शेल्फ़ जोड़ें', 'Green walls': 'हरी दीवारें', 'Add a mirror': 'आईना जोड़ें', 'Add a plant': 'पौधा जोड़ें', 'plant add karo': 'पौधा जोड़ो', 'fridge black karo': 'फ्रिज काला करो', 'wall shelf add karo': 'वॉल शेल्फ़ जोड़ो', 'mirror add karo': 'आईना जोड़ो', 'budget 50000, fit to budget': 'बजट 50000, बजट में फिट करो', 'Fit to ₹50,000': '₹50,000 में फिट करें', 'Try “fridge black karo”': 'जैसे “फ्रिज काला करो”', 'Try “mirror add karo”': 'जैसे “आईना जोड़ो”',
+    'Black fridge': 'काला फ़्रिज', 'Add shelves': 'शेल्फ़ जोड़ें', 'Green walls': 'हरी दीवारें', 'Add a mirror': 'आईना जोड़ें', 'Add a plant': 'पौधा जोड़ें', 'plant add karo': 'पौधा जोड़ो', 'fridge black karo': 'फ्रिज काला करो', 'wall shelf add karo': 'वॉल शेल्फ़ जोड़ो', 'mirror add karo': 'आईना जोड़ो', 'budget 75000, fit to budget': 'बजट 75000, बजट में फिट करो', 'Fit to ₹75,000': '₹75,000 में फिट करें', 'Try “fridge black karo”': 'जैसे “फ्रिज काला करो”', 'Try “mirror add karo”': 'जैसे “आईना जोड़ो”',
     '2 more tables': '2 और टेबल', 'Bar stools': 'बार स्टूल', 'White walls': 'सफ़ेद दीवारें', 'Fit to ₹5 lakh': '₹5 लाख में फिट करें',
     'Make it 20 × 15 ft': '20 × 15 फ़ीट करें', 'Add a bed': 'बेड जोड़ें', 'Add a dining table': 'डाइनिंग टेबल जोड़ें', 'Add lights': 'लाइट जोड़ें',
 
     'emerald curtains': 'एमरल्ड पर्दे', 'change chandeliers to modern gold rings design': 'झूमर को मॉडर्न गोल्ड रिंग डिज़ाइन में बदलो', 'change floor to dark polished walnut wood': 'फ़र्श को गहरी अखरोट लकड़ी का करो',
     '300 guests, budget 30 lakh, fit to budget': '300 मेहमान, बजट 30 लाख, बजट में फिट करो', 'flowers hata do': 'फूल हटा दो', '4 desk add karo': '4 डेस्क जोड़ो', 'sofa add karo': 'सोफ़ा जोड़ो', 'walls green': 'दीवारें हरी',
     'room 40x30 feet': 'कमरा 40x30 फ़ीट', 'budget 8 lakh, fit to budget': 'बजट 8 लाख, बजट में फिट करो', 'sofa blue karo': 'सोफ़ा नीला करो', 'bookshelf add karo': 'बुकशेल्फ़ जोड़ो', 'mandir add karo': 'मंदिर जोड़ो',
-    'rug hata do': 'कालीन हटा दो', 'budget 1.5 lakh, fit to budget': 'बजट 1.5 लाख, बजट में फिट करो', 'wardrobe white karo': 'अलमारी सफ़ेद करो', 'study table add karo': 'स्टडी टेबल जोड़ो', 'room 14x12 feet': 'कमरा 14x12 फ़ीट',
+    'rug hata do': 'कालीन हटा दो', 'budget 2.5 lakh, fit to budget': 'बजट 2.5 लाख, बजट में फिट करो', 'budget 1.8 lakh, fit to budget': 'बजट 1.8 लाख, बजट में फिट करो', 'wardrobe white karo': 'अलमारी सफ़ेद करो', 'study table add karo': 'स्टडी टेबल जोड़ो', 'room 14x12 feet': 'कमरा 14x12 फ़ीट',
     'walls pink': 'दीवारें गुलाबी', '2 cafe table add karo': '2 कैफ़े टेबल जोड़ो', '3 bar stool add karo': '3 बार स्टूल जोड़ो', 'walls white': 'दीवारें सफ़ेद', 'budget 5 lakh, fit to budget': 'बजट 5 लाख, बजट में फिट करो',
     'room 20x15 feet': 'कमरा 20x15 फ़ीट', 'bed add karo': 'बेड जोड़ो', 'dining table add karo': 'डाइनिंग टेबल जोड़ो', '2 light add karo': '2 लाइट जोड़ो',
 
@@ -150,7 +150,7 @@ const HINDI = {
     'File not saved': 'फ़ाइल सेव नहीं हुई', 'It works now, but will be gone after a reload.': 'अभी चल रही है, पर पेज दोबारा खोलने पर नहीं रहेगी।'
   },
 
-  itemGroups: { 'Inner walls': 'अंदर की दीवारें', 'Tables': 'टेबल', 'Storage': 'स्टोरेज', 'Beds': 'बेड', 'Lights': 'लाइट', 'Doors and windows': 'दरवाज़े और खिड़कियां' },
+  itemGroups: { 'Inner walls': 'अंदर की दीवारें', 'Tables': 'टेबल', 'Storage': 'स्टोरेज', 'Beds': 'बेड', 'Lights': 'लाइट', 'Doors and windows': 'दरवाज़े और खिड़कियां', 'Stage and sound': 'स्टेज और साउंड', 'Event decor': 'इवेंट सजावट', 'Food counters': 'खाने के काउंटर' },
 
   itemNames: {
     'Sofa, 3 seats': 'सोफ़ा, 3 सीट', 'Sofa, 2 seats': 'सोफ़ा, 2 सीट', 'Sofa': 'सोफ़ा', 'Armchair': 'आर्मचेयर', 'Dining chair': 'डाइनिंग कुर्सी', 'Crossback chair': 'क्रॉसबैक कुर्सी', 'Chiavari chair': 'शियावरी कुर्सी', 'Office chair': 'ऑफ़िस कुर्सी', 'Pouf': 'मूढ़ा', 'Bar stool': 'बार स्टूल', 'Wooden bench': 'लकड़ी की बेंच', 'Royal sofa': 'रॉयल सोफ़ा',
@@ -159,7 +159,26 @@ const HINDI = {
     'TV unit with TV': 'टीवी यूनिट, टीवी के साथ', 'Bookshelf': 'बुकशेल्फ़', 'Wardrobe': 'अलमारी', 'Sideboard': 'साइडबोर्ड', 'Bedside table': 'बेडसाइड टेबल', 'Dressing table with mirror': 'शीशे वाली ड्रेसिंग टेबल', 'Filing cabinet': 'फ़ाइल कैबिनेट', 'Kitchen counter': 'किचन काउंटर', 'Fridge': 'फ्रिज', 'Mandir': 'मंदिर',
     'Double bed': 'डबल बेड', 'Single bed': 'सिंगल बेड', 'Floor lamp': 'फ़्लोर लैंप', 'Ceiling fan': 'सीलिंग पंखा', 'Ring pendant light': 'रिंग लटकन लाइट', 'Bar pendant light': 'लंबी लटकन लाइट', 'Crystal chandelier': 'क्रिस्टल झूमर',
     'Rug': 'कालीन', 'Fig plant': 'फ़िग का पौधा', 'Monstera plant': 'मॉन्स्टेरा पौधा', 'Snake plant': 'स्नेक प्लांट', 'Slate fountain': 'पत्थर का फव्वारा', 'Painting': 'पेंटिंग', 'Round mirror': 'गोल शीशा', 'Wall shelves': 'दीवार की शेल्फ़', 'Flower arch': 'फूलों का आर्च',
-    'Door': 'दरवाज़ा', 'Window with curtains': 'पर्दे वाली खिड़की', 'Large glass window': 'बड़ी कांच की खिड़की', 'Split AC': 'स्प्लिट एसी', 'Wall TV, 65 inch': 'दीवार वाला टीवी, 65 इंच', 'Whiteboard': 'व्हाइटबोर्ड', 'Glass partition': 'कांच का पार्टीशन', 'Reception desk': 'रिसेप्शन डेस्क', 'Tower AC': 'टावर एसी'
+    'Door': 'दरवाज़ा', 'Window with curtains': 'पर्दे वाली खिड़की', 'Large glass window': 'बड़ी कांच की खिड़की', 'Split AC': 'स्प्लिट एसी', 'Wall TV, 65 inch': 'दीवार वाला टीवी, 65 इंच', 'Whiteboard': 'व्हाइटबोर्ड', 'Glass partition': 'कांच का पार्टीशन', 'Reception desk': 'रिसेप्शन डेस्क', 'Tower AC': 'टावर एसी',
+    'L shape sofa': 'एल शेप सोफ़ा', 'Sofa with lounger': 'लाउंजर वाला सोफ़ा', 'L shape sofa, left': 'एल शेप सोफ़ा, बाएं', 'L shape sofa, right': 'एल शेप सोफ़ा, दाएं', 'Sofa with lounger, left': 'लाउंजर वाला सोफ़ा, बाएं', 'Sofa with lounger, right': 'लाउंजर वाला सोफ़ा, दाएं', 'U shape sofa': 'यू शेप सोफ़ा', 'Chesterfield sofa': 'चेस्टरफ़ील्ड सोफ़ा',
+    'Chaise longue': 'दीवान सोफ़ा', 'Recliner': 'रिक्लाइनर', 'Recliner, leaned back': 'रिक्लाइनर, पीछे झुका', 'Sofa bed': 'सोफ़ा कम बेड', 'Sofa bed, opened': 'सोफ़ा कम बेड, खुला', 'Modular sofa': 'मॉड्यूलर सोफ़ा',
+    'Curved sofa': 'गोलाई वाला सोफ़ा', 'Wooden sofa': 'लकड़ी का सोफ़ा', 'Floor seating with bolsters': 'गाव तकिए वाली बैठक', 'Wedding sofa, winged': 'शादी का सोफ़ा, पंखों वाला', 'Wedding sofa, shell back': 'शादी का सोफ़ा, सीप जैसा', 'Wedding sofa, carved': 'शादी का सोफ़ा, नक्काशी वाला',
+    'High back dining chair': 'ऊंची पीठ वाली डाइनिंग कुर्सी', 'Wooden dining chair': 'लकड़ी की डाइनिंग कुर्सी', 'Cane chair': 'बेंत की कुर्सी', 'Banquet chair': 'बैंक्वेट कुर्सी', 'Folding chair': 'फ़ोल्डिंग कुर्सी', 'Louis ghost chair': 'लुई पारदर्शी कुर्सी',
+    'Louis chair': 'लुई कुर्सी', 'Throne chair': 'सिंहासन कुर्सी', 'Throne chairs, pair': 'सिंहासन कुर्सी, जोड़ी', 'Wing chair': 'विंग कुर्सी', 'Tub chair': 'टब कुर्सी', 'Lounge chair with footstool': 'पैर-स्टूल वाली आराम कुर्सी',
+    'Rocking chair': 'झूलने वाली कुर्सी', 'Bean bag': 'बीन बैग', 'Wooden swing (jhoola)': 'लकड़ी का झूला', 'Hanging basket chair': 'लटकती झूला कुर्सी', 'Bar stool, wooden': 'बार स्टूल, लकड़ी का', 'Bar stool, velvet': 'बार स्टूल, मखमली',
+    'Bar stool, steel': 'बार स्टूल, स्टील का', 'Wooden panel bed': 'लकड़ी के पैनल वाला बेड', 'Tufted bed': 'बटन वाला गद्देदार बेड', 'Four poster bed': 'चार खंभों वाला बेड', 'Platform bed': 'प्लेटफ़ॉर्म बेड', 'Storage bed': 'स्टोरेज वाला बेड',
+    'Bunk bed': 'बंक बेड', 'Round bed': 'गोल बेड', 'Low wooden bed': 'नीचा लकड़ी का बेड', 'Daybed': 'डे बेड', 'Diwan': 'दीवान', 'Round dining table': 'गोल डाइनिंग टेबल',
+    'Oval dining table': 'अंडाकार डाइनिंग टेबल', 'Square dining table': 'चौकोर डाइनिंग टेबल', 'Extending dining table': 'बढ़ने वाली डाइनिंग टेबल', 'Glass dining table': 'कांच की डाइनिंग टेबल', 'Marble dining table': 'मार्बल की डाइनिंग टेबल', 'Round nesting tables': 'गोल टेबल का सेट',
+    'Glass coffee table': 'कांच की सेंटर टेबल', 'Marble coffee table': 'मार्बल की सेंटर टेबल', 'Coffee table with drawers': 'दराज वाली सेंटर टेबल', 'Console table': 'कंसोल टेबल', 'Study table with drawers': 'दराज वाली स्टडी टेबल', 'L shaped desk': 'एल शेप डेस्क',
+    'High cocktail table': 'ऊंची कॉकटेल टेबल', 'Round banquet table': 'गोल बैंक्वेट टेबल', 'Long banquet table': 'लंबी बैंक्वेट टेबल', 'Casement window': 'पल्ले वाली खिड़की', 'Arched window': 'मेहराब वाली खिड़की', 'French window': 'फ़्रेंच खिड़की',
+    'Bay window with seat': 'बैठने वाली बे खिड़की', 'Louvred window': 'झिलमिली वाली खिड़की', 'Sliding window': 'स्लाइडिंग खिड़की', 'Flat door': 'सादा दरवाज़ा', 'Double door': 'दो पल्लों वाला दरवाज़ा', 'Glass door': 'कांच का दरवाज़ा',
+    'Sliding door': 'स्लाइडिंग दरवाज़ा', 'Carved Indian door': 'नक्काशीदार भारतीय दरवाज़ा', 'Wall TV': 'दीवार वाला टीवी', 'TV on a floor stand': 'स्टैंड पर टीवी', 'Stage with steps': 'सीढ़ियों वाला स्टेज', 'Two level stage': 'दो लेवल का स्टेज',
+    'Round stage': 'गोल स्टेज', 'Ramp walk': 'रैंप वॉक', 'Dance floor': 'डांस फ़्लोर', 'LED wall': 'एलईडी वॉल', 'Truss with lights': 'लाइट वाला ट्रस', 'Moving head light': 'मूविंग हेड लाइट',
+    'Speaker on a stand': 'स्टैंड पर स्पीकर', 'Speaker stack with bass': 'बेस वाले स्पीकर', 'DJ console': 'डीजे कंसोल', 'Speaker podium': 'भाषण का पोडियम', 'Wooden pillar mandap': 'लकड़ी के खंभों वाला मंडप', 'Flower mandap': 'फूलों का मंडप',
+    'Royal dome mandap': 'शाही गुंबद वाला मंडप', 'Modern frame mandap': 'मॉडर्न फ़्रेम मंडप', 'Cloth backdrop': 'कपड़े का बैकड्रॉप', 'Flower wall': 'फूलों की दीवार', 'Balloon arch': 'गुब्बारों का आर्च', 'Arched panels': 'मेहराब वाले पैनल',
+    'Marigold curtain': 'गेंदे का पर्दा', 'Flower entrance gate': 'फूलों का एंट्री गेट', 'Palace entrance gate': 'महल जैसा एंट्री गेट', 'Photo booth': 'फ़ोटो बूथ', 'Welcome board': 'स्वागत बोर्ड', 'Tall flower centrepiece': 'फूलों का ऊंचा सेंटरपीस',
+    'Candle centrepiece': 'कैंडल सेंटरपीस', 'Aisle pillar with flowers': 'रास्ते का फूलों वाला खंभा', 'Metal flower stand': 'फूलों का मेटल स्टैंड', 'Urli with flowers': 'फूलों वाली उरली', 'Brass ceremony lamp': 'पीतल का दीपक', 'Floor lanterns, set of 3': 'फ़र्श की लालटेन, 3 का सेट',
+    'Cake table': 'केक टेबल', 'Red carpet': 'लाल कारपेट', 'Rope stand': 'रस्सी वाला स्टैंड', 'Bar counter with shelf': 'शेल्फ़ वाला बार काउंटर', 'Buffet stall with roof': 'छत वाला बुफ़े स्टॉल', 'Chaat counter': 'चाट काउंटर'
   },
 
   itemBar: {
@@ -176,7 +195,7 @@ const HINDI = {
 
   colours: {
     'White': 'सफ़ेद', 'Ivory': 'आइवरी', 'Sage': 'हल्का हरा', 'Sky': 'आसमानी', 'Blush': 'हल्का गुलाबी', 'Clay': 'मिट्टी जैसा', 'Peacock': 'मोरपंखी', 'Charcoal': 'गहरा ग्रे', 'Crimson': 'गहरा लाल', 'Emerald': 'गहरा हरा', 'Navy': 'नेवी नीला', 'Royal blue': 'रॉयल नीला', 'Gold': 'सुनहरा', 'Purple': 'जामुनी', 'Black': 'काला', 'Silver': 'सिल्वर',
-    'Pink': 'गुलाबी', 'Rose': 'गहरा गुलाबी', 'Red': 'लाल', 'Green': 'हरा', 'Blue': 'नीला', 'Yellow': 'पीला', 'Cream': 'क्रीम', 'Beige': 'बेज', 'Grey': 'ग्रे', 'Teal': 'टील', 'Saffron': 'केसरिया', 'Brown': 'भूरा', 'Dark brown': 'गहरा भूरा'
+    'Pink': 'गुलाबी', 'Rose': 'गहरा गुलाबी', 'Red': 'लाल', 'Green': 'हरा', 'Blue': 'नीला', 'Yellow': 'पीला', 'Cream': 'क्रीम', 'Beige': 'बेज', 'Grey': 'ग्रे', 'Teal': 'टील', 'Saffron': 'केसरिया', 'Brown': 'भूरा', 'Dark brown': 'गहरा भूरा', 'Light brown': 'हल्का भूरा', 'Tan': 'टैन', 'Terracotta': 'टेराकोटा', 'Olive': 'ऑलिव'
   },
 
   decorPanel: {
@@ -215,6 +234,31 @@ const HINDI = {
     '{#} {} chandelier': '{} {} झूमर', '{#} {} chandeliers': '{} {} झूमर', '{} becomes {} (saves {#})': '{} की जगह {} ({} की बचत)', 'Leave out {} (saves {#})': '{} हटा दें ({} की बचत)',
     'floral canopy': 'फूलों की छतरी', 'monumental circle': 'बड़ा गोल आर्च', 'double corinthian arch': 'खंभों वाला आर्च', 'cascading': 'झरने जैसा', 'modern rings': 'मॉडर्न रिंग', 'classic crystal': 'क्लासिक क्रिस्टल', 'lantern': 'लालटेन', 'wood runner': 'लकड़ी का रास्ता', 'black marble gold inlay': 'काला मार्बल, सुनहरी पट्टी',
     'Chairs per table': 'हर टेबल पर कुर्सियां', 'Table size': 'टेबल का साइज़', 'Curtain height': 'पर्दे की ऊंचाई', 'Aisle width': 'रास्ते की चौड़ाई', '{#} Chairs': '{} कुर्सियां', '{#} Jhumer': '{} झूमर', '{#} ({#} dia)': '{} (गोलाई {})', '{#} drop': '{} लंबे', '{#} / table': '{} / टेबल', '{#} / chair': '{} / कुर्सी', '{#} / unit': '{} / पीस', '{#} stage': '{} स्टेज', '{#} drapes': '{} पर्दे', '{#} runner': '{} कारपेट'
+  },
+
+  advice: {
+    '₹{#} lakh': '₹{} लाख', '₹{#} crore': '₹{} करोड़', 'That is {}': 'यानी {}', 'Tell us what you want': 'बताएं, आपको क्या चाहिए', 'Suggestions for you': 'आपके लिए सुझाव', 'Suggestions': 'सुझाव',
+    'What is this room for?': 'यह कमरा किस काम के लिए है?', 'What matters most to you?': 'आपके लिए सबसे ज़रूरी क्या है?', 'Choose one or more. More money goes there.': 'एक या ज़्यादा चुनें। ज़्यादा पैसा वहीं लगेगा।', 'Which style do you like?': 'आपको कौन सा स्टाइल पसंद है?', 'Any': 'कोई भी', 'Yes': 'हां', 'No, only change what is here': 'नहीं, जो है वही बदलें',
+    'How many guests?': 'कितने मेहमान?', 'How many people should have a seat?': 'कितने लोगों के बैठने की जगह चाहिए?', 'How many people?': 'कितने लोग?', 'Now: {#} seat': 'अभी: {} सीट', 'Now: {#} seats': 'अभी: {} सीटें', 'How much of the budget may we use?': 'बजट में से कितना खर्च करें?', 'May we suggest new things?': 'क्या नई चीज़ें भी सुझाएं?',
+    'More choices': 'और विकल्प', 'Comfort': 'आराम', 'TV': 'टीवी', 'Storage': 'सामान रखने की जगह', 'Lights and decoration': 'लाइट और सजावट', 'Floor, doors, windows': 'फ़र्श, दरवाज़े, खिड़कियां', 'Tables and chairs': 'टेबल और कुर्सियां', 'Flowers and decoration': 'फूल और सजावट', 'Lights and sound': 'लाइट और साउंड', 'Entrance and aisle': 'गेट और रास्ता',
+    'Modern': 'मॉडर्न', 'Classic': 'क्लासिक', 'Royal': 'शाही', 'Simple': 'सादा', 'Use all of it': 'पूरा बजट', 'Keep {#} aside': '{} बचाकर रखें', 'Event': 'इवेंट',
+    'A small step': 'थोड़ा सा बदलाव', 'Our suggestion': 'हमारा सुझाव', 'Use the full budget': 'पूरा बजट इस्तेमाल', 'Fits your budget': 'आपके बजट में', 'Spend less': 'कम खर्च', 'Lowest possible': 'कम से कम', 'Best value': 'सबसे अच्छा सौदा',
+    'New in the room': 'कमरे में नया', 'Better than now': 'अभी से बेहतर', 'Cheaper than now': 'अभी से सस्ता', 'Left out': 'हटाया गया', 'In a better place': 'बेहतर जगह पर', 'Move the {}': '{} की जगह बदलें', 'So the door opens fully': 'ताकि दरवाज़ा पूरा खुले', 'So there is room to open and use the {}': 'ताकि {} खोलने और इस्तेमाल करने की जगह रहे', 'Little space': 'जगह कम है', '{} was added, but now there is not enough room to open or use the {}.': '{} जोड़ दिया, पर अब {} खोलने या इस्तेमाल करने की पूरी जगह नहीं है।', 'Show less': 'कम दिखाएं', 'Show all {#} changes': 'सभी {} बदलाव दिखाएं', 'See before and after': 'पहले और बाद में देखें', 'Use this design': 'यह डिज़ाइन लगाएं',
+    'Nothing changes until you press “Use this design”. You can undo it.': 'जब तक आप “यह डिज़ाइन लगाएं” न दबाएं, कुछ नहीं बदलेगा। बाद में वापस भी ले सकते हैं।',
+    '{} more than now': 'अभी से {} ज़्यादा', '{} less than now': 'अभी से {} कम', '{} of your budget stays with you': 'आपके बजट के {} बच जाएंगे', '{} stays with you.': '{} आपके पास बचेंगे।',
+    '{} is not enough for this design. The lowest we can reach is {}.': 'इस डिज़ाइन के लिए {} कम हैं। कम से कम {} लगेंगे।', 'Your design costs {}. That is {} more than you want to spend. This is how it can fit:': 'आपके डिज़ाइन का खर्च {} है। यह आपके बजट से {} ज़्यादा है। ऐसे बजट में आ सकता है:',
+    'Your design costs {}. You can spend {} more. This is what it can buy:': 'आपके डिज़ाइन का खर्च {} है। आप {} और खर्च कर सकते हैं। इतने में यह आ सकता है:', 'This room already has the best we can suggest. {} stays with you.': 'इस कमरे में पहले से सबसे अच्छी चीज़ें हैं। {} आपके पास बचेंगे।', 'Your design already makes good use of your budget.': 'आपका डिज़ाइन बजट का अच्छा इस्तेमाल कर रहा है।',
+    'The best version of this room costs {}. {} stays with you. A bigger room could use more.': 'इस कमरे का सबसे अच्छा रूप {} का है। {} आपके पास बचेंगे। बड़े कमरे में और लग सकता है।', 'You asked for {#} seats. We could reach {#}: there is no free space or no money for more.': 'आपने {} सीटें मांगी थीं। {} तक हो पाईं: और के लिए जगह या पैसा नहीं है।',
+    'Already within budget. {} is free: see the suggestions in Budget': 'पहले से बजट में है। {} बाकी हैं: बजट में सुझाव देखें', 'Budget plan: {}. Your design stays as it is until you apply the plan.': 'बजट प्लान: {}। जब तक आप प्लान लागू न करें, डिज़ाइन वैसा ही रहेगा।',
+    '{} instead of {}': '{2} की जगह {1}', '{#} × {}': '{} × {}', '{}: {} instead of {}': '{1}: {3} की जगह {2}', '{}: {} quality instead of {}': '{1}: {3} की जगह {2} क्वालिटी', '{} instead of {}, {} quality': '{2} की जगह {1}, {3} क्वालिटी', '{}, {} quality': '{}, {} क्वालिटी', '{#} tables instead of {#}, for {#} guests': '{2} की जगह {1} टेबल, {3} मेहमानों के लिए',
+    'Quality': 'क्वालिटी', 'Standard': 'स्टैंडर्ड', 'Premium': 'प्रीमियम', 'Luxury': 'लग्ज़री', '{} quality': '{} क्वालिटी', 'Better wood, cloth and fittings': 'बेहतर लकड़ी, कपड़ा और फिटिंग', 'The best material and a top maker': 'सबसे अच्छा सामान, बड़े ब्रांड का',
+    'More comfortable to sit on': 'बैठने में ज़्यादा आराम', 'A better chair to relax in': 'आराम के लिए बेहतर कुर्सी', 'A better bed for good sleep': 'अच्छी नींद के लिए बेहतर बेड', 'Better chairs': 'बेहतर कुर्सियां', 'Better stools': 'बेहतर स्टूल', 'A nicer table for meals': 'खाने के लिए बेहतर टेबल', 'A nicer table in front of the sofa': 'सोफ़े के सामने बेहतर टेबल',
+    'More space to work': 'काम के लिए ज़्यादा जगह', 'Room for bigger meetings': 'बड़ी मीटिंग के लिए जगह', 'A bigger picture': 'बड़ी स्क्रीन', 'More light and a better view': 'ज़्यादा रोशनी और बेहतर नज़ारा', 'A better first impression': 'आते ही अच्छा लगे', 'Better light in the evening': 'शाम को बेहतर रोशनी', 'Everybody can see': 'सबको दिखेगा', 'Everybody can hear': 'सबको सुनाई देगा',
+    'More people can dance': 'ज़्यादा लोग नाच सकेंगे', 'A grander welcome': 'और शानदार स्वागत', 'A grand welcome': 'शानदार स्वागत', 'Better photos': 'बेहतर फ़ोटो', 'The centre of the wedding': 'शादी का सबसे खास हिस्सा', 'Cool in summer': 'गर्मी में ठंडक', 'Fresh air at a low cost': 'कम खर्च में हवा', 'Makes the room feel warm': 'कमरा अच्छा और अपना लगे',
+    'Soft light in a corner': 'कोने में हल्की रोशनी', 'Space for books and small things': 'किताबों और छोटे सामान की जगह', 'Closed storage': 'बंद अलमारी', 'A place for keys and flowers': 'चाबी और फूल रखने की जगह', 'More space for clothes': 'कपड़ों के लिए ज़्यादा जगह', 'A place to get ready': 'तैयार होने की जगह', 'For a lamp and your phone': 'लैंप और फ़ोन रखने के लिए',
+    'Something to watch': 'देखने के लिए टीवी', 'Makes the room look bigger': 'कमरा बड़ा लगे', 'Colour for an empty wall': 'खाली दीवार पर रंग', 'Storage without using the floor': 'फ़र्श घेरे बिना सामान की जगह', 'For ideas and plans': 'आइडिया और प्लान लिखने के लिए', 'For papers': 'कागज़ों के लिए', 'One more seat': 'एक और सीट',
+    'Guests know they are in the right place': 'मेहमान सही जगह पहचान लें', 'Music for the evening': 'शाम के लिए संगीत', 'A place to dance': 'नाचने की जगह', 'Guests take photos home': 'मेहमान फ़ोटो साथ ले जाएं', 'A place for photos': 'फ़ोटो की जगह', 'Light effects on the stage': 'स्टेज पर लाइट इफ़ेक्ट', 'Shorter lines for food': 'खाने की लाइन छोटी',
+    'Fresh food in front of the guests': 'मेहमानों के सामने ताज़ा खाना', 'Drinks for the guests': 'मेहमानों के लिए ड्रिंक', 'For the cake': 'केक के लिए'
   },
 
   quote: {
@@ -376,6 +420,111 @@ const HINDI = {
   serverMessages: {
     'Not found': 'नहीं मिला', 'The request is too large': 'यह बहुत बड़ा है', 'Too many requests. Wait a minute and try again.': 'बहुत बार भेज दिया। एक मिनट रुककर कोशिश करें।', 'The request is not valid JSON': 'भेजा गया डेटा सही नहीं है', 'Something went wrong on the server': 'सर्वर में कुछ गड़बड़ हुई', 'Prompt is required': 'पहले कुछ लिखें', 'Keep the prompt under {#} letters': '{} अक्षरों से कम लिखें',
     'Another model is being made. Try again in a few minutes.': 'एक और मॉडल बन रहा है। कुछ मिनट बाद कोशिश करें।', 'The 3D service is not available now. Try again later.': '3D सर्विस अभी नहीं चल रही। बाद में कोशिश करें।', 'Set GROQ_API_KEY on the server instead': 'यह key सर्वर पर डालनी होगी', 'This does not look like a Groq key': 'यह Groq key नहीं लगती', 'Key saved': 'key सेव हो गई'
+  },
+
+  // Kinds, sizes and notes of the items: furniture-*.js
+  kinds: {
+    'Single seat': '1 सीट', '{#} seat': '{} सीट', '{#} seats': '{} सीट', '{#} people': '{} लोग', '{#} inch': '{} इंच', '{#} cm': '{} सेमी',
+    '{#} ft wide': '{} फ़ीट चौड़ा', '{#} doors': '{} दरवाज़े', '{#} drawers': '{} दराज', '{#} chairs': '{} कुर्सियां', '{#} guests': '{} मेहमान', '{#} blocks wide': '{} ब्लॉक चौड़ा',
+    '{#} rope': '{} रस्सी', '{#} ropes': '{} रस्सियां', 'Dining, padded': 'डाइनिंग, गद्देदार', 'Dining, high back': 'डाइनिंग, ऊंची पीठ', 'Dining, wooden': 'डाइनिंग, लकड़ी की', 'Dining, rectangular': 'डाइनिंग, लंबी',
+    'Dining, round': 'डाइनिंग, गोल', 'Dining, oval': 'डाइनिंग, अंडाकार', 'Dining, square': 'डाइनिंग, चौकोर', 'Dining, extending': 'डाइनिंग, बढ़ने वाली', 'Dining, glass top': 'डाइनिंग, कांच की', 'Dining, marble top': 'डाइनिंग, मार्बल की',
+    'Coffee, wood and metal': 'सेंटर, लकड़ी और मेटल', 'Coffee, two round': 'सेंटर, दो गोल', 'Coffee, glass': 'सेंटर, कांच की', 'Coffee, marble top': 'सेंटर, मार्बल की', 'Coffee, with drawers': 'सेंटर, दराज वाली', 'Side': 'साइड',
+    'Study': 'स्टडी', 'Study, 3 drawers': 'स्टडी, 3 दराज', 'With screens': 'स्क्रीन वाला', 'Round meeting': 'गोल मीटिंग', 'Conference': 'कॉन्फ़्रेंस', 'Banquet, 8 chairs': 'बैंक्वेट, 8 कुर्सियां',
+    'Banquet, round': 'बैंक्वेट, गोल', 'Banquet, long': 'बैंक्वेट, लंबी', 'Banquet, stackable': 'बैंक्वेट, एक पर एक रखने वाली', 'Cocktail, high': 'कॉकटेल, ऊंची', 'Console': 'कंसोल', 'Bench': 'बेंच',
+    'Counter': 'काउंटर', 'Dressing table': 'ड्रेसिंग टेबल', 'On a unit': 'यूनिट पर', 'On the wall': 'दीवार पर', 'On a floor stand': 'फ़र्श के स्टैंड पर', 'On a stand': 'स्टैंड पर',
+    'On an easel': 'ईज़ल पर', 'On a table': 'टेबल पर', 'On the floor': 'फ़र्श पर', 'Padded headboard': 'गद्देदार सिरहाना', 'Single, padded headboard': 'सिंगल, गद्देदार सिरहाना', 'King': 'किंग',
+    'Queen': 'क्वीन', 'Double': 'डबल', 'Single': 'सिंगल', 'Panel': 'पैनल', 'Tufted': 'बटन वाला', 'Four poster': 'चार खंभे',
+    'Platform': 'प्लेटफ़ॉर्म', 'Bunk': 'बंक', 'Low wooden': 'नीचा, लकड़ी का', 'Fan': 'पंखा', 'Ring': 'रिंग', 'Bar': 'बार',
+    'Fig': 'फ़िग', 'Monstera': 'मॉन्स्टेरा', 'Shelves': 'शेल्फ़', 'Flower ring': 'फूलों की रिंग', 'Panel door': 'पैनल वाला', 'Flat': 'सादा',
+    'Glass': 'कांच', 'Sliding': 'स्लाइडिंग', 'Carved, haveli': 'नक्काशीदार, हवेली जैसा', 'With curtains': 'पर्दे के साथ', 'With a blind': 'ब्लाइंड के साथ', 'No curtain': 'बिना पर्दे',
+    'Large glass': 'बड़ा कांच', 'Casement': 'पल्ले वाली', 'Arched': 'मेहराब वाली', 'French, to the floor': 'फ़्रेंच, फ़र्श तक', 'Bay with seat': 'बैठने वाली बे', 'Louvred': 'झिलमिली वाली',
+    'Standard': 'सामान्य', 'Small': 'छोटा', 'Large': 'बड़ा', 'Royal': 'रॉयल', 'L shape, left': 'एल शेप, बाएं', 'L shape, right': 'एल शेप, दाएं',
+    'Lounger, left': 'लाउंजर, बाएं', 'Lounger, right': 'लाउंजर, दाएं', 'U shape': 'यू शेप', 'Chesterfield': 'चेस्टरफ़ील्ड', 'Modular': 'मॉड्यूलर', 'Curved': 'गोलाई वाला',
+    'Wooden, Indian': 'लकड़ी का, भारतीय', 'Floor seating (baithak)': 'ज़मीन वाली बैठक', 'Wedding, winged': 'शादी का, पंखों वाला', 'Wedding, shell back': 'शादी का, सीप जैसा', 'Wedding, carved': 'शादी का, नक्काशी वाला', 'Cane': 'बेंत की',
+    'Folding': 'फ़ोल्डिंग', 'Louis, clear': 'लुई, पारदर्शी', 'Louis, padded': 'लुई, गद्देदार', 'Throne': 'सिंहासन', 'Thrones, pair': 'सिंहासन, जोड़ी', 'Wing': 'विंग',
+    'Tub': 'टब', 'Lounge with footstool': 'आराम कुर्सी, पैर-स्टूल के साथ', 'Rocking': 'झूलने वाली', 'Swing (jhoola)': 'झूला', 'Hanging basket': 'लटकता झूला', 'Closed, 6 seats': 'बंद, 6 सीट',
+    'One leaf, 8 seats': 'एक पट्टा जोड़कर, 8 सीट', 'Two leaves, 10 seats': 'दो पट्टे जोड़कर, 10 सीट', 'Round': 'गोल', 'Oval': 'अंडाकार', 'Square': 'चौकोर', 'With cover': 'कवर के साथ',
+    'No cover': 'बिना कवर', 'Skirted, with steps': 'झालर और सीढ़ियों वाला', 'Two levels': 'दो लेवल', 'Ramp': 'रैंप', 'Truss': 'ट्रस', 'beams on': 'बीम चालू',
+    'beams off': 'बीम बंद', 'Beam on': 'बीम चालू', 'Beam off': 'बीम बंद', 'Moving head': 'मूविंग हेड', 'Stack with bass': 'बेस के साथ', 'Podium': 'पोडियम',
+    'Wooden pillars': 'लकड़ी के खंभे', 'Dome': 'गुंबद', 'Modern frame': 'मॉडर्न फ़्रेम', 'Cloth': 'कपड़ा', 'Balloons': 'गुब्बारे', 'Marigold strings': 'गेंदे की लड़ियां',
+    'Palace': 'महल', 'Tall vase': 'ऊंचा फूलदान', 'Candles': 'कैंडल', 'Pillar': 'खंभा', 'Metal stand': 'मेटल स्टैंड', 'Urli': 'उरली',
+    'Brass lamp': 'पीतल का दीपक', 'Three tiers': 'तीन मंज़िल', 'Carpet runner': 'कारपेट', 'Buffet stall': 'बुफ़े स्टॉल', 'Chaat cart': 'चाट का ठेला', 'The whole rectangle counts as taken, also the open part.': 'पूरा चौकोर हिस्सा भरा माना जाता है, खुली जगह भी।',
+    'The square around the bed counts as taken.': 'बेड के चारों ओर का चौकोर हिस्सा भरा माना जाता है।'
+  },
+
+  // The buttons beside an item, its panel and the walls: itemtools.js, studio.js
+  itemTools: {
+    'Turn': 'घुमाएं', 'Type': 'प्रकार', 'Colour': 'रंग', 'Second colour': 'दूसरा रंग', 'Frame': 'फ़्रेम', 'Bed frame': 'बेड का फ़्रेम',
+    'Legs': 'पाए', 'Legs and frame': 'पाए और फ़्रेम', 'Brand': 'ब्रांड', 'Quarter turn': '90° घुमाएं', 'Turn around': 'उल्टा घुमाएं', 'Turn left a little': 'थोड़ा बाएं घुमाएं',
+    'Turn right a little': 'थोड़ा दाएं घुमाएं', 'Turn left. Hold for a quarter turn': 'बाएं घुमाएं। 90° के लिए दबाए रखें', 'Turn right. Hold for a quarter turn': 'दाएं घुमाएं। 90° के लिए दबाए रखें', 'Drag to turn': 'घुमाने के लिए खींचें', 'Drag to turn, or use the arrow keys': 'घुमाने के लिए खींचें, या ऐरो बटन दबाएं', 'Angle in degrees': 'कोण, डिग्री में',
+    'Depth': 'गहराई', '{} in feet': '{}, फ़ीट में', '{} in metres': '{}, मीटर में', 'smaller': 'छोटा करें', 'bigger': 'बड़ा करें', 'Usual size': 'सामान्य साइज़',
+    'No brand': 'कोई ब्रांड नहीं', 'Another brand': 'दूसरा ब्रांड', 'Name of the brand': 'ब्रांड का नाम', 'Selected wall': 'चुनी हुई दीवार', 'Which walls': 'कौन सी दीवारें', 'Back wall': 'पीछे की दीवार',
+    'Front wall': 'आगे की दीवार', 'Left wall': 'बाईं दीवार', 'Right wall': 'दाईं दीवार', 'Corner wall': 'कोने की दीवार', 'This wall': 'यह दीवार', 'All walls': 'सारी दीवारें',
+    'Single walls': 'अलग-अलग दीवारें', 'colour or finish changed': 'रंग या फ़िनिश बदली', 'size or style changed': 'साइज़ या स्टाइल बदला', 'second colour changed': 'दूसरा रंग बदला', 'Match the furniture': 'फ़र्नीचर से मिलाएं', 'Picks a wall colour that goes with the room. Press again for another one': 'कमरे से मेल खाता दीवार का रंग चुनता है। दूसरे रंग के लिए फिर दबाएं',
+    'Walls matched': 'दीवारों का रंग मिलाया', 'Press again for another colour.': 'दूसरे रंग के लिए फिर दबाएं।', 'Finish': 'फ़िनिश', 'Paint': 'पेंट', 'Texture': 'टेक्सचर', 'Panelling': 'पैनलिंग',
+    'Brick': 'ईंट', 'Wallpaper': 'वॉलपेपर', 'Stripes': 'धारियां', 'Damask': 'दमस्क डिज़ाइन', 'Leaves': 'पत्तियां', 'Geometric': 'ज्यामितीय डिज़ाइन',
+    'Not on offer': 'अभी उपलब्ध नहीं', '{} is switched off in the company’s list.': '{} कंपनी की लिस्ट में बंद है।', 'Company prices': 'कंपनी के रेट', 'Company': 'कंपनी', 'Company price': 'कंपनी का रेट', 'Your rate list': 'आपकी रेट लिस्ट',
+    'Sample price': 'नमूना रेट', 'your rate': 'आपका रेट', 'All prices are company prices from {=}.': 'सारे रेट {} के हैं।', '{} is locked': '{} लॉक है', '{}: changed to {}': '{}: {} में बदला', '{}: changed to {}, {}': '{}: {} में बदला, {}', 'turned {#}°': '{}° घुमाया', 'turned': 'घुमाया',
+    'brand {=}': 'ब्रांड {}', 'different sizes': 'अलग-अलग साइज़'
+  },
+
+  // Requests about one item, and the questions back: commands.js
+  itemRequests: {
+    'Which {}?': 'कौन सा {}?', 'Cancel': 'रहने दें', 'Cancelled': 'रहने दिया', 'Click the item first, or say its name': 'पहले सामान पर क्लिक करें, या उसका नाम लिखें', 'There are only {#} here': 'यहां सिर्फ़ {} हैं', 'The {} is locked; unlock it first': '{} लॉक है; पहले लॉक खोलें',
+    'The {} is already like that': '{} पहले से ऐसा ही है', 'The {} is already the largest size': '{} पहले से सबसे बड़े साइज़ में है', 'The {} is already the smallest size': '{} पहले से सबसे छोटे साइज़ में है', 'The size of the {} is fixed': '{} का साइज़ नहीं बदलता', 'The {} does not come in {}. Sizes: {}': '{} {} में नहीं आता। साइज़: {}', 'The {} does not come in {}. It has one size': '{} {} में नहीं आता। इसका एक ही साइज़ है',
+    'It does not come in {}. Sizes: {}': 'यह {} में नहीं आता। साइज़: {}', 'There is no {} for the {}. Kinds: {}': '{2} में {1} नहीं है। प्रकार: {3}', 'There is no {} in the list': 'लिस्ट में {} नहीं है', 'The {} has one colour': '{} का एक ही रंग है', '{}: nothing to change': '{}: बदलने को कुछ नहीं', '{#} changed. {}': '{} बदले। {}',
+    '{} (as far as this model allows)': '{} (इस मॉडल में जितना हो सकता है)', '{}. It overlaps {} now': '{}। अब यह {} से टकरा रहा है', 'It overlaps {} now': 'अब यह {} से टकरा रहा है', '{} (no free space, so it overlaps)': '{} (खाली जगह नहीं है, इसलिए टकरा रहा है)', '{} (drag it to its place)': '{} (खींचकर सही जगह रखें)', 'Copied {#} {}': 'कॉपी किया: {} {}',
+    'Your own 3D file can only be turned and moved': 'आपकी अपनी 3D फ़ाइल सिर्फ़ घुमाई और खिसकाई जा सकती है', 'This is your own 3D file; it has no price here': 'यह आपकी अपनी 3D फ़ाइल है; यहां इसका रेट नहीं है', 'The wall is already like that': 'दीवार पहले से ऐसी ही है', 'The walls already go with the furniture': 'दीवारें पहले से फ़र्नीचर से मेल खाती हैं', 'That wall finish is not in the list: {}': 'दीवार की यह फ़िनिश लिस्ट में नहीं है: {}', '{}: {#} each, {#} here (sample price)': '{}: एक का {}, यहां {} हैं (नमूना रेट)',
+    '{}: {#} each, {#} here (your rate list)': '{}: एक का {}, यहां {} हैं (आपकी रेट लिस्ट)', '{}: {#} each, {#} here (company price)': '{}: एक का {}, यहां {} हैं (कंपनी का रेट)', '{}: {#} (sample price)': '{}: {} (नमूना रेट)', '{}: {#} (your rate list)': '{}: {} (आपकी रेट लिस्ट)', '{}: {#} (company price)': '{}: {} (कंपनी का रेट)', '{}: no price': '{}: कोई रेट नहीं',
+    '{}: {#} each, {#} for {#}': '{1}: एक का {2}, {4} का {3}', 'There is no price for {} in this design': 'इस डिज़ाइन में {} का रेट नहीं है', 'The room is {#}, {#} high': 'कमरा {} है, ऊंचाई {}', 'Kinds: {} and {#} more': 'प्रकार: {} और {} और', 'Kinds: {}': 'प्रकार: {}', 'Sizes: {}': 'साइज़: {}',
+    'Brands: {=}': 'ब्रांड: {}', 'Yes. {} ({}) fits': 'हां। {} ({}) आ जाएगा', 'Yes. {} ({}) fits where the {} is now': 'हां। {} ({}) वहीं आ जाएगा जहां अभी {} है', 'Yes. {} ({}) fits, but not in the same place': 'हां। {} ({}) आ जाएगा, पर उसी जगह नहीं', 'No. {} is {#} high and the room {#}': 'नहीं। {} की ऊंचाई {} है और कमरे की {}', 'No. {} is {}, larger than the room': 'नहीं। {} {} का है, कमरे से बड़ा',
+    'No free place for it. {} is {}': 'इसके लिए खाली जगह नहीं। {} {} का है'
+  },
+
+  // Asking the company for a quote: enquiry.js
+  enquiry: {
+    'Like this design?': 'यह डिज़ाइन पसंद आया?', 'Ask for a quote': 'कोटेशन मांगें', 'Your design goes with this request, so the company can work out the price. The total you see here is not a binding offer.': 'आपका डिज़ाइन साथ जाएगा, ताकि कंपनी सही रेट बता सके। यहां दिख रहा कुल पक्का ऑफ़र नहीं है।', 'Your name': 'आपका नाम', 'Phone': 'फ़ोन', 'Email': 'ईमेल',
+    'Kind of event': 'किस तरह का इवेंट', 'Choose': 'चुनें', 'Wedding': 'शादी', 'Engagement': 'सगाई', 'Reception': 'रिसेप्शन', 'Birthday': 'जन्मदिन',
+    'Company event': 'कंपनी का इवेंट', 'Exhibition': 'प्रदर्शनी', 'Something else': 'कुछ और', 'Event date': 'इवेंट की तारीख', 'Guests': 'मेहमान', 'City': 'शहर',
+    'What is important to you?': 'आपके लिए क्या ज़रूरी है?', '{} (optional)': '{} (ज़रूरी नहीं)', '{=} may keep these details and this design and contact me about my event.': '{} यह जानकारी और डिज़ाइन रख सकती है और मेरे इवेंट के बारे में मुझसे संपर्क कर सकती है।', 'Send': 'भेजें', 'Please tick the box, so the company may contact you': 'पहले बॉक्स पर टिक करें, ताकि कंपनी आपसे संपर्क कर सके', '{} is needed': '{} ज़रूरी है',
+    'Your request and your design were sent. The company will contact you.': 'आपकी मांग और डिज़ाइन भेज दिया। कंपनी आपसे संपर्क करेगी।', 'The server cannot be reached. Try again.': 'सर्वर से संपर्क नहीं हुआ। फिर कोशिश करें।', 'The server could not do this. Try again.': 'सर्वर यह नहीं कर पाया। फिर कोशिश करें।', 'Company app': 'कंपनी ऐप', 'Save design in an enquiry or event': 'डिज़ाइन को पूछताछ या इवेंट में सेव करें', 'Save design in the enquiry': 'डिज़ाइन को पूछताछ में सेव करें',
+    'Save design in the event': 'डिज़ाइन को इवेंट में सेव करें', 'Save it somewhere else': 'कहीं और सेव करें', 'Open the company app': 'कंपनी ऐप खोलें', 'Where does this design belong?': 'यह डिज़ाइन किसका है?', 'Enquiries': 'पूछताछ', 'Events': 'इवेंट',
+    'Has a design': 'डिज़ाइन है', 'No design yet': 'अभी डिज़ाइन नहीं है', 'There are no open enquiries or events in the company app yet.': 'कंपनी ऐप में अभी कोई खुली पूछताछ या इवेंट नहीं है।', 'Could not open the list': 'लिस्ट नहीं खुली', 'Design saved': 'डिज़ाइन सेव हो गया', 'It is in the company app now.': 'यह अब कंपनी ऐप में है।',
+    'Design not saved': 'डिज़ाइन सेव नहीं हुआ', 'Somebody else saved a newer design there. Replace it with yours?': 'वहां किसी और ने नया डिज़ाइन सेव किया है। उसकी जगह अपना रखें?', 'There is a design here already. Replace it with the open one?': 'यहां पहले से एक डिज़ाइन है। उसकी जगह खुला डिज़ाइन रखें?'
+  },
+
+  // The start page and the custom house: start.js
+  startPage: {
+    'Start page': 'शुरू का पेज', 'Back to the design': 'डिज़ाइन पर वापस', 'See it in 3D before you spend on it': 'खर्च करने से पहले 3D में देखें', 'Choose a space. Move, turn and recolour everything in it, with the total cost always in view.': 'जगह चुनें। उसमें हर चीज़ खिसकाएं, घुमाएं, रंग बदलें; कुल खर्च हमेशा सामने रहेगा।', 'Go on where you stopped': 'जहां छोड़ा था वहीं से शुरू करें', 'All designs': 'सारे डिज़ाइन',
+    '{#} rooms, {}': '{} कमरे, {}', '{#} room, {}': '{} कमरा, {}', 'Weddings, receptions, conferences. Tables, stage, flowers and lights for your guests.': 'शादी, रिसेप्शन, कॉन्फ़्रेंस। आपके मेहमानों के लिए टेबल, स्टेज, फूल और लाइट।', 'Tables, stage, flowers and lights for your guests': 'आपके मेहमानों के लिए टेबल, स्टेज, फूल और लाइट', 'Event venue plan': 'इवेंट की जगह का नक्शा', 'From the drawing of a hall or lawn': 'हॉल या लॉन के नक्शे से',
+    'Home': 'घर', 'A whole home, or one room': 'पूरा घर या एक कमरा', 'Custom house': 'अपना घर', 'Choose the rooms, 1 to 4 BHK': 'कमरे चुनें, 1 से 4 BHK', 'Work': 'काम की जगह', 'Offices, cafes and any other room': 'ऑफ़िस, कैफ़े और बाकी कमरे',
+    'All choices': 'सारे विकल्प', 'Choose the rooms': 'कमरे चुनें', 'The plan is drawn as you go, and becomes a home in 3D that you can change.': 'नक्शा साथ-साथ बनता है, और फिर 3D में घर बन जाता है जिसे आप बदल सकते हैं।', 'Size of the home': 'घर का साइज़', '{#} BHK': '{} BHK', 'Bedrooms': 'बेडरूम',
+    'Bathrooms': 'बाथरूम', 'Balconies': 'बालकनी', 'Fewer': 'कम करें', 'More': 'बढ़ाएं', 'Change the room sizes': 'कमरों का साइज़ बदलें', 'Width and length. The rooms are fitted into one rectangle: they keep their area, but their shape can change.': 'चौड़ाई और लंबाई। सारे कमरे एक आयत में बैठाए जाते हैं: एरिया वही रहता है, पर आकार बदल सकता है।',
+    'In the plan {#}': 'नक्शे में {}', '{}, width in feet': '{}, चौड़ाई फ़ीट में', '{}, length in feet': '{}, लंबाई फ़ीट में', '{}, width in metres': '{}, चौड़ाई मीटर में', '{}, length in metres': '{}, लंबाई मीटर में', 'Window': 'खिड़की',
+    '{#} carpet area': '{} कारपेट एरिया', 'Floor plan of the home, {#}': 'घर का नक्शा, {}', 'Name': 'नाम', 'Add basic furniture': 'ज़रूरी फ़र्नीचर लगाएं', 'Make it 3D': '3D बनाएं', 'The home could not be made. Change a size and try again.': 'घर नहीं बन पाया। कोई साइज़ बदलकर फिर कोशिश करें।',
+    'Master bedroom': 'मास्टर बेडरूम', 'Bedroom {#}': 'बेडरूम {}', 'Bath {#}': 'बाथरूम {}', 'Balcony': 'बालकनी', 'Balcony {#}': 'बालकनी {}', 'Passage': 'गलियारा',
+    'My {#} BHK home': 'मेरा {} BHK घर'
+  },
+
+  // Sizes of a plan that could not be read: planask.js, planscreen.js
+  planSizes: {
+    'Sizes are a guess': 'साइज़ अंदाज़े से हैं', 'No size was found': 'कोई साइज़ नहीं मिला', 'Set all sizes': 'सारे साइज़ लगाएं', 'Measure something else': 'कुछ और नापें', 'Which room': 'कौन सा कमरा', 'One side': 'एक तरफ़',
+    'Other side': 'दूसरी तरफ़', 'Sizes of the plan': 'नक्शे के साइज़', 'Do you know the size of any one room?': 'क्या आपको किसी एक कमरे का साइज़ पता है?', 'Total size of the house or plot': 'पूरे घर या प्लॉट का साइज़', 'Feet or metres: 17\'6, 17.6 or 5.3 m': 'फ़ीट या मीटर: 17\'6, 17.6 या 5.3 m', 'Tell the size of one room and all others follow.': 'एक कमरे का साइज़ बताएं, बाकी अपने आप आ जाएंगे।',
+    'Fill in both sides.': 'दोनों तरफ़ भरें।', 'No size could be read. From the doors and walls the home is about {#}. It may be up to {#} percent larger or smaller. You can go on with this.': 'कोई साइज़ पढ़ा नहीं गया। दरवाज़ों और दीवारों से घर करीब {} का लगता है। यह {} प्रतिशत तक छोटा या बड़ा हो सकता है। आप इसी से आगे बढ़ सकते हैं।', 'From the size you gave for {=}.': 'आपके बताए {} के साइज़ से।', 'From the total size you gave.': 'आपके बताए कुल साइज़ से।', 'From the length you measured.': 'आपकी नापी हुई लंबाई से।', 'From the lengths printed in the plan.': 'नक्शे में लिखी लंबाई से।',
+    'From the size printed in {=}.': '{} में लिखे साइज़ से।', 'From the sizes printed in {#} rooms.': '{} कमरों में लिखे साइज़ से।', 'From the sizes printed in the plan.': 'नक्शे में लिखे साइज़ से।', 'Write both sides, for example 17\'6 and 11, or 5.3 m and 3.4 m.': 'दोनों तरफ़ लिखें, जैसे 17\'6 और 11, या 5.3 m और 3.4 m।', 'Write both sides, for example 25 and 45, or 7.6 m and 13.7 m.': 'दोनों तरफ़ लिखें, जैसे 25 और 45, या 7.6 m और 13.7 m।', 'These two numbers do not fit the shape of this room in the drawing. Check them, or choose another room.': 'ये दो नंबर नक्शे में इस कमरे के आकार से मेल नहीं खाते। इन्हें जांचें, या दूसरा कमरा चुनें।',
+    'This does not fit the drawing. Give the size of one room instead.': 'यह नक्शे से मेल नहीं खाता। इसकी जगह किसी एक कमरे का साइज़ बताएं।', '“{=}” has no walls around it and is left out. Draw walls to make it a room.': '“{}” के चारों ओर दीवारें नहीं हैं, इसलिए इसे छोड़ दिया। कमरा बनाने के लिए दीवारें बनाएं।', 'The scale is not right: the home would be more than 100 m long.': 'माप सही नहीं है: घर 100 मी से ज़्यादा लंबा हो जाएगा।'
+  },
+
+  // Homes in the account, venues, photos of plans: home.js, planscreen.js, account.js
+  venues: {
+    'Designs and homes that are not in your account stay on this device: {#}.': 'जो डिज़ाइन और घर आपके खाते में नहीं हैं, वे इसी डिवाइस पर रहेंगे: {}।', 'Your designs and homes were removed from this device.': 'आपके डिज़ाइन और घर इस डिवाइस से हटा दिए।', 'Your designs and homes stay on this device after you sign out.': 'साइन आउट के बाद भी आपके डिज़ाइन और घर इसी डिवाइस पर रहेंगे।', 'Your homes go in with their rooms.': 'आपके घर अपने कमरों के साथ जाएंगे।', 'This deletes your account and every design and home in it from this site. What is on this device stays here. It cannot be undone.': 'इससे आपका खाता और उसके सारे डिज़ाइन और घर इस साइट से हट जाएंगे। इस डिवाइस पर जो है, वह रहेगा। यह वापस नहीं होगा।', '{#} home removed here': '{} घर यहां से हटाया',
+    '{#} homes removed here': '{} घर यहां से हटाए', 'Opening the home': 'घर खुल रहा है', 'Home kept in your account': 'घर आपके खाते में है', 'Home, {#} room': 'घर, {} कमरा', 'Home, {#} rooms': 'घर, {} कमरे', 'This is not a home.': 'यह घर नहीं है।',
+    'Delete “{=}” and the designs of its rooms from your account? This cannot be undone.': '“{}” और उसके कमरों के डिज़ाइन अपने खाते से हटाएं? यह वापस नहीं आएगा।', 'Your homes and venues': 'आपके घर और इवेंट की जगहें', 'It was deleted in another tab or on another device.': 'इसे दूसरे टैब या दूसरे डिवाइस पर हटा दिया गया।', 'All of it is also deleted from your account.': 'यह सब आपके खाते से भी हट जाएगा।', 'It is in your account and comes with the next update.': 'यह आपके खाते में है और अगले अपडेट के साथ आएगा।', 'Walking inside': 'अंदर चल रहे हैं',
+    'Outside': 'बाहर', 'There are seats for {#} of {#} guests.': '{2} में से {1} मेहमानों के लिए सीटें हैं।', '{#} slanted wall of the plan is not built here.': 'नक्शे की {} तिरछी दीवार यहां नहीं बनी।', '{#} slanted walls of the plan are not built here.': 'नक्शे की {} तिरछी दीवारें यहां नहीं बनीं।', 'Set again for the new number of guests.': 'मेहमानों की नई गिनती के हिसाब से फिर लगाया।', 'The number of guests changed. Your own arrangement was kept.': 'मेहमानों की गिनती बदली। आपका अपना इंतज़ाम वैसा ही रखा।',
+    'Event venue': 'इवेंट की जगह', 'What the plan is of': 'नक्शा किसका है', 'Event hall': 'इवेंट हॉल', 'Name of the venue': 'जगह का नाम', 'Add stage, tables and furniture': 'स्टेज, टेबल और फ़र्नीचर लगाएं', 'Building the venue': 'जगह बन रही है',
+    'Update the venue': 'जगह अपडेट करें', 'My venue': 'मेरी इवेंट की जगह', 'Straighten photo': 'फ़ोटो सीधी करें', 'Straighten the photo': 'फ़ोटो सीधी करें', 'Straightening the photo': 'फ़ोटो सीधी हो रही है', 'Straighten': 'सीधी करें',
+    'Use it as it is': 'ऐसे ही इस्तेमाल करें', 'Put the corners on the corners of the paper': 'कोनों को काग़ज़ के कोनों पर रखें', 'The photo is then made straight, as if taken from above. The outer corners of the building work too.': 'फिर फ़ोटो सीधी हो जाती है, जैसे ऊपर से ली हो। इमारत के बाहरी कोने भी चलेंगे।', 'The four corners must go around the plan in order.': 'चारों कोने नक्शे के चारों ओर सही क्रम में होने चाहिए।', 'The photo could not be read. Try another one, taken from straight above.': 'फ़ोटो पढ़ी नहीं गई। ठीक ऊपर से ली हुई दूसरी फ़ोटो लगाएं।', 'Top left corner. Move it with the arrow keys.': 'ऊपर बायां कोना। ऐरो बटन से खिसकाएं।',
+    'Top right corner. Move it with the arrow keys.': 'ऊपर दायां कोना। ऐरो बटन से खिसकाएं।', 'Bottom right corner. Move it with the arrow keys.': 'नीचे दायां कोना। ऐरो बटन से खिसकाएं।', 'Bottom left corner. Move it with the arrow keys.': 'नीचे बायां कोना। ऐरो बटन से खिसकाएं।', 'No room is an event hall. Choose “Event hall” for the room with the stage.': 'कोई कमरा इवेंट हॉल नहीं है। स्टेज वाले कमरे के लिए “इवेंट हॉल” चुनें।', '{#} slanted wall was seen but not read. The dashed line shows it. Only straight walls can be built.': '{} तिरछी दीवार दिखी पर पढ़ी नहीं गई। टूटी लाइन उसे दिखाती है। सिर्फ़ सीधी दीवारें बन सकती हैं।', '{#} slanted walls were seen but not read. The dashed lines show them. Only straight walls can be built.': '{} तिरछी दीवारें दिखीं पर पढ़ी नहीं गईं। टूटी लाइनें उन्हें दिखाती हैं। सिर्फ़ सीधी दीवारें बन सकती हैं।'
   }
 };
 
@@ -567,6 +716,8 @@ const DEVANAGARI = {
   कमरा: 'room', कमरे: 'room', रूम: 'room', ऑफिस: 'office', दफ्तर: 'office', बेडरूम: 'bedroom', लिविंग: 'living', ड्राइंग: 'drawing', बैठक: 'baithak', कैफे: 'cafe', रेस्टोरेंट: 'restaurant', कस्टम: 'custom', फीट: 'feet', फुट: 'feet', मीटर: 'metre', बाई: 'by', गुणा: 'x', लोग: 'log', लोगों: 'logon', मेहमान: 'mehmaan', मेहमानों: 'mehmaan', गेस्ट: 'guests', लाख: 'lakh', करोड़: 'crore', हजार: 'hazaar', रुपये: 'rupaye', रुपए: 'rupaye', रुपया: 'rupaye', डॉलर: 'dollar', हर: 'har', प्रति: 'prati',
   // items
   दीवार: 'diwar', दीवारें: 'diwar', दीवारों: 'diwar', सोफा: 'sofa', सोफे: 'sofa', पौधा: 'paudha', पौधे: 'paudha', प्लांट: 'plant', बेड: 'bed', पलंग: 'palang', बिस्तर: 'bistar', डबल: 'double', सिंगल: 'single', अलमारी: 'almari', वॉर्डरोब: 'wardrobe', कालीन: 'kaleen', गलीचा: 'kaleen', दरी: 'dari', रग: 'rug', पंखा: 'pankha', पंखे: 'pankha', लाइट: 'light', लाइटें: 'light', बत्ती: 'light', लैंप: 'lamp', लैम्प: 'lamp', फ्लोर: 'floor', दरवाजा: 'darwaza', दरवाजे: 'darwaza', खिड़की: 'khidki', खिड़कियां: 'khidki', मंदिर: 'mandir', शीशा: 'sheesha', आईना: 'aaina', तस्वीर: 'tasveer', पेंटिंग: 'painting', फोटो: 'photo', फ्रेम: 'frame', टीवी: 'tv', एसी: 'ac', फ्रिज: 'fridge', किचन: 'kitchen', रसोई: 'rasoi', काउंटर: 'counter', डेस्क: 'desk', स्टूल: 'stool', बार: 'bar', मूढ़ा: 'mudda', बेंच: 'bench', बुकशेल्फ: 'bookshelf', शेल्फ: 'shelf', डाइनिंग: 'dining', स्टडी: 'study', सेंटर: 'center', कॉफी: 'coffee', साइड: 'side', गोल: 'round', राउंड: 'round', मीटिंग: 'meeting', कॉन्फ्रेंस: 'conference', ड्रेसिंग: 'dressing', रिसेप्शन: 'reception', पार्टीशन: 'partition', फव्वारा: 'fawara', कंप्यूटर: 'computer', आर्मचेयर: 'armchair', यूनिट: 'unit', व्हाइटबोर्ड: 'whiteboard', छोटा: 'chota',
+  // one item: its size, brand and direction, and the walls
+  किंग: 'king', क्वीन: 'queen', साइज: 'size', इंच: 'inch', डिग्री: 'degree', सैमसंग: 'samsung', एलजी: 'lg', सोनी: 'sony', ब्रांड: 'brand', सामने: 'saamne', पीछे: 'peeche', वाली: 'wali', वाला: 'wala', वाले: 'wale', ईंट: 'eent', वॉलपेपर: 'wallpaper', दूसरा: 'doosra', पहला: 'pehla',
   // numbers; "दो" is also "give", see toLatin
   एक: 'ek', तीन: '3', चार: '4', पांच: '5', छह: '6', छः: '6', सात: '7', आठ: '8', नौ: '9', दस: '10', बारह: '12', पंद्रह: '15', बीस: '20', पच्चीस: '25', तीस: '30', चालीस: '40', पचास: '50', सौ: '100', डेढ़: '1.5', ढाई: '2.5'
 };
@@ -582,9 +733,9 @@ const spellOut = w => [...w].map((c, i) => (SOUNDS[c] ? SOUNDS[c] + (i + 1 < w.l
 let _latinWords = null;
 const _typed = new Map(); // Latin word -> as the user wrote it
 function toLatin(text) {
+  _typed.clear();
   if (!/[\u0900-\u097f]/.test(text)) return text;
   if (!_latinWords) _latinWords = new Map(Object.entries(DEVANAGARI).map(([k, v]) => [plainHindi(k), v]));
-  _typed.clear();
   const typed = text.normalize('NFC').split(/([\u0900-\u0963\u0970-\u097f]+)/);
   let before = '';
   const out = typed.map((part, i) => {
@@ -601,5 +752,5 @@ function toLatin(text) {
 // What was not understood is shown the way it was typed
 const asTyped = text => text.replace(/[^\s,.]+/g, w => _typed.get(w) || w);
 
-// The catalogue search looks here too
-Object.values(Furniture.ITEMS).forEach(d => { d.hindi = plainHindi(`${HINDI.itemNames[d.name] || ''} ${HINDI.itemGroups[d.group] || ''}`); });
+// The catalogue search looks here too, also when the company gave the item a name of its own
+Object.entries(Furniture.ITEMS).forEach(([t, d]) => { d.hindi = plainHindi(`${HINDI.itemNames[typeof Master === 'undefined' ? d.name : Master.builtIn(t)] || ''} ${HINDI.itemGroups[d.group] || ''}`); });

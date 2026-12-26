@@ -1,8 +1,8 @@
 """
-Accounts and saved designs, in one SQLite file. Standard library only.
+Accounts, saved designs and homes, in one SQLite file. Standard library only.
 
-trellis_server.py passes requests under /api/account/ and /api/designs here. Every
-query about a design names the signed-in user, so nobody can reach another's work.
+trellis_server.py passes requests under /api/account/, /api/designs and /api/homes here.
+Every query about a design or a home names the signed-in user, so nobody can reach another's work.
 
     python accounts.py reset-password NAME
     python accounts.py backup FILE
@@ -23,11 +23,13 @@ import unicodedata
 from contextlib import closing, contextmanager
 
 DB_FILE = os.getenv("STUDIO_DB") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "studio.db")
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SESSION_SECONDS = 30 * 24 * 3600
 COOKIE = "studio_session"
 MAX_DESIGNS = 200
 MAX_DOC = 256 * 1024
+MAX_HOMES = 50
+MAX_HOME_DOC = 128 * 1024  # a plan at its limits (800 walls, 300 openings, 60 rooms) is well under this
 KEPT_DELETIONS = 1000  # per user, so another device learns about a deletion
 NAME = re.compile(r"[A-Za-z0-9._+-]+(@[A-Za-z0-9.-]+)?")
 DESIGN_ID = re.compile(r"[a-z0-9]{4,20}")
@@ -43,6 +45,11 @@ CREATE INDEX sessions_user ON sessions(user_id);
 CREATE TABLE designs (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, id TEXT NOT NULL, name TEXT NOT NULL, room TEXT NOT NULL,
   updated INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, doc TEXT NOT NULL, PRIMARY KEY (user_id, id));
 """
+# What each later version adds. A new database gets all of it as well.
+CHANGES = {2: """
+CREATE TABLE homes (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, id TEXT NOT NULL, name TEXT NOT NULL, rooms TEXT NOT NULL,
+  updated INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, doc TEXT NOT NULL, PRIMARY KEY (user_id, id));
+"""}
 _ready = set()
 _ready_lock = threading.Lock()
 
@@ -63,10 +70,10 @@ def prepare():
             version = c.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
                 raise RuntimeError("the database was made by a newer version of the studio")
-            if version == 0:
-                for statement in SCHEMA.split(";"):
+            for script in ([SCHEMA] if version == 0 else []) + [CHANGES[v] for v in range(max(version, 1) + 1, SCHEMA_VERSION + 1)]:
+                for statement in script.split(";"):
                     c.execute(statement)
-                c.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            c.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             c.execute("COMMIT")
         if os.name == "posix":
             os.chmod(DB_FILE, 0o600)
@@ -277,7 +284,15 @@ def delete_account(h, data):
         c.execute("DELETE FROM users WHERE id = ?", (row["id"],))
     return {}, cookie(h, "", 0)
 
-# ----------------------------------------------------------------- designs
+# ------------------------------------------------------- designs and homes
+# Both are documents of one user with a revision number, and follow the same rules. A home
+# is the plan of a flat or venue and the ids of the designs of its rooms.
+class Kind:
+    def __init__(self, table, word, extra, most, most_doc):
+        self.table, self.word, self.extra, self.most, self.most_doc = table, word, extra, most, most_doc
+
+DESIGN, HOME = Kind("designs", "design", "room", lambda: MAX_DESIGNS, MAX_DOC), Kind("homes", "home", "rooms", lambda: MAX_HOMES, MAX_HOME_DOC)
+
 def design_user(h, c):
     row = need_user(h, c)
     if too_many(("designs", row["id"]), 600, 300):
@@ -285,75 +300,99 @@ def design_user(h, c):
     return row["id"]
 
 def list_designs(h):
+    out = {}
     with database() as c:
         user = design_user(h, c)
-        rows = c.execute("SELECT id, name, room, updated, rev, deleted FROM designs WHERE user_id = ? ORDER BY updated DESC", (user,)).fetchall()
-    return {"designs": [{k: r[k] for k in ("id", "name", "room", "updated", "rev")} for r in rows if not r["deleted"]],
-            "deleted": [r["id"] for r in rows if r["deleted"]]}
+        for kind, gone in ((DESIGN, "deleted"), (HOME, "deleted_homes")):
+            rows = c.execute(f"SELECT id, name, {kind.extra}, updated, rev, deleted FROM {kind.table} WHERE user_id = ? ORDER BY updated DESC", (user,)).fetchall()
+            out[kind.table] = [{k: r[k] for k in ("id", "name", kind.extra, "updated", "rev")} for r in rows if not r["deleted"]]
+            out[gone] = [r["id"] for r in rows if r["deleted"]]
+    for home in out["homes"]:
+        home["rooms"] = json.loads(home["rooms"])
+    return out
 
-def get_design(h, design_id):
+def get_doc(h, kind, doc_id):
     with database() as c:
-        row = c.execute("SELECT * FROM designs WHERE user_id = ? AND id = ? AND deleted = 0", (design_user(h, c), design_id)).fetchone()
+        row = c.execute(f"SELECT * FROM {kind.table} WHERE user_id = ? AND id = ? AND deleted = 0", (design_user(h, c), doc_id)).fetchone()
     if not row:
-        raise Refused(404, "This design is not in your account")
+        raise Refused(404, f"This {kind.word} is not in your account")
     return {"id": row["id"], "rev": row["rev"], "updated": row["updated"], "doc": json.loads(row["doc"])}
 
-def id_and_rev(data):
-    design_id, rev = data.get("id"), data.get("base_rev")
-    if not isinstance(design_id, str) or not DESIGN_ID.fullmatch(design_id):
-        raise Refused(400, "The design has a wrong id")
+def id_and_rev(data, kind):
+    doc_id, rev = data.get("id"), data.get("base_rev")
+    if not isinstance(doc_id, str) or not DESIGN_ID.fullmatch(doc_id):
+        raise Refused(400, f"The {kind.word} has a wrong id")
     if type(rev) is not int or not 0 <= rev < 2 ** 53:
         raise Refused(400, "base_rev must be a whole number")
-    return design_id, rev
+    return doc_id, rev
 
-def check_rev(row, rev):
+def check_rev(row, rev, kind):
     live = row["rev"] if row and not row["deleted"] else 0
     if rev != live:
-        raise Refused(409, "This design was changed somewhere else", rev=live, updated=row["updated"] if live else 0)
+        raise Refused(409, f"This {kind.word} was changed somewhere else", rev=live, updated=row["updated"] if live else 0)
 
-def save_design(h, data):
-    design_id, base = id_and_rev(data)
+def save_doc(h, data, kind, extra_of):
+    doc_id, base = id_and_rev(data, kind)
     doc = data.get("doc")
-    if not isinstance(doc, dict) or not isinstance(doc.get("state"), dict):
-        raise Refused(400, "This is not a design")
+    extra = extra_of(doc) if isinstance(doc, dict) else None
+    if extra is None:
+        raise Refused(400, f"This is not a {kind.word}")
     try:
         text = json.dumps(doc, separators=(",", ":"), allow_nan=False)
     except (ValueError, RecursionError):
-        raise Refused(400, "This is not a design") from None
-    if len(text) > MAX_DOC:
-        raise Refused(413, "This design is too big for the account")
+        raise Refused(400, f"This is not a {kind.word}") from None
+    if len(text) > kind.most_doc:
+        raise Refused(413, f"This {kind.word} is too big for the account")
     name = str(doc.get("name") or "")[:60].encode("utf-8", "ignore").decode("utf-8")
-    room = doc["state"].get("roomType")
-    room = room if isinstance(room, str) and re.fullmatch(r"[a-z]{1,20}", room) else ""
     now = int(time.time() * 1000)
     with database(write=True) as c:
         user = design_user(h, c)
-        row = c.execute("SELECT rev, deleted, updated FROM designs WHERE user_id = ? AND id = ?", (user, design_id)).fetchone()
-        check_rev(row, base)
-        if base == 0 and c.execute("SELECT COUNT(*) FROM designs WHERE user_id = ? AND deleted = 0", (user,)).fetchone()[0] >= MAX_DESIGNS:
-            raise Refused(403, f"Your account is full: it holds {MAX_DESIGNS} designs. Delete one you do not need.")
+        row = c.execute(f"SELECT rev, deleted, updated FROM {kind.table} WHERE user_id = ? AND id = ?", (user, doc_id)).fetchone()
+        check_rev(row, base, kind)
+        if base == 0 and c.execute(f"SELECT COUNT(*) FROM {kind.table} WHERE user_id = ? AND deleted = 0", (user,)).fetchone()[0] >= kind.most():
+            raise Refused(403, f"Your account is full: it holds {kind.most()} {kind.table}. Delete one you do not need.")
         rev = (row["rev"] if row else 0) + 1
-        c.execute("INSERT OR REPLACE INTO designs VALUES (?, ?, ?, ?, ?, ?, 0, ?)", (user, design_id, name, room, now, rev, text))
+        c.execute(f"INSERT OR REPLACE INTO {kind.table} VALUES (?, ?, ?, ?, ?, ?, 0, ?)", (user, doc_id, name, extra, now, rev, text))
     return {"rev": rev, "updated": now}
 
-def delete_design(h, data):
-    design_id, base = id_and_rev(data)
+def room_of(doc):
+    """The room type of a design, or None when this is no design."""
+    if not isinstance(doc.get("state"), dict):
+        return None
+    room = doc["state"].get("roomType")
+    return room if isinstance(room, str) and re.fullmatch(r"[a-z]{1,20}", room) else ""
+
+def rooms_of(doc):
+    """The ids of the designs of a home, as text, or None when this is no home."""
+    if not isinstance(doc.get("plan"), dict) or not isinstance(doc.get("rooms"), dict):
+        return None
+    return json.dumps([d for d in doc["rooms"].values() if isinstance(d, str) and DESIGN_ID.fullmatch(d)][:60])
+
+def delete_doc(h, data, kind):
+    doc_id, base = id_and_rev(data, kind)
+    t = kind.table
     with database(write=True) as c:
         user = design_user(h, c)
-        row = c.execute("SELECT rev, deleted, updated FROM designs WHERE user_id = ? AND id = ?", (user, design_id)).fetchone()
+        row = c.execute(f"SELECT rev, deleted, updated FROM {t} WHERE user_id = ? AND id = ?", (user, doc_id)).fetchone()
         if row and not row["deleted"]:
-            check_rev(row, base)
-            c.execute("UPDATE designs SET deleted = 1, doc = '', name = '', rev = rev + 1, updated = ? WHERE user_id = ? AND id = ?", (int(time.time() * 1000), user, design_id))
-            c.execute("DELETE FROM designs WHERE user_id = ? AND deleted = 1 AND id NOT IN (SELECT id FROM designs WHERE user_id = ? AND deleted = 1 ORDER BY updated DESC LIMIT ?)", (user, user, KEPT_DELETIONS))
+            check_rev(row, base, kind)
+            c.execute(f"UPDATE {t} SET deleted = 1, doc = '', name = '', {kind.extra} = '', rev = rev + 1, updated = ? WHERE user_id = ? AND id = ?", (int(time.time() * 1000), user, doc_id))
+            c.execute(f"DELETE FROM {t} WHERE user_id = ? AND deleted = 1 AND id NOT IN (SELECT id FROM {t} WHERE user_id = ? AND deleted = 1 ORDER BY updated DESC LIMIT ?)", (user, user, KEPT_DELETIONS))
     return {}
+
+save_design = lambda h, data: save_doc(h, data, DESIGN, room_of)
+save_home = lambda h, data: save_doc(h, data, HOME, rooms_of)
+delete_design = lambda h, data: delete_doc(h, data, DESIGN)
+delete_home = lambda h, data: delete_doc(h, data, HOME)
 
 # --------------------------------------------- what trellis_server.py calls
 POST = {
     "/api/account/register": register, "/api/account/login": login, "/api/account/logout": logout,
     "/api/account/change-password": change_password, "/api/account/delete-account": delete_account,
     "/api/designs/save": save_design, "/api/designs/delete": delete_design,
+    "/api/homes/save": save_home, "/api/homes/delete": delete_home,
 }
-BODY_LIMIT = {"/api/designs/save": MAX_DOC + 4096}
+BODY_LIMIT = {"/api/designs/save": MAX_DOC + 4096, "/api/homes/save": MAX_HOME_DOC + 4096}
 
 def answer(h, work, *args):
     try:
@@ -369,8 +408,8 @@ def post_handler(h):
 
 def get(h):
     """Answers a GET of ours and returns True, or returns False."""
-    one = re.fullmatch(r"/api/designs/([a-z0-9]{4,20})", h.path)
-    work = (me,) if h.path == "/api/account/me" else (list_designs,) if h.path == "/api/designs" else (get_design, one[1]) if one else None
+    one = re.fullmatch(r"/api/(designs|homes)/([a-z0-9]{4,20})", h.path)
+    work = (me,) if h.path == "/api/account/me" else (list_designs,) if h.path == "/api/designs" else (get_doc, HOME if one[1] == "homes" else DESIGN, one[2]) if one else None
     if work:
         answer(h, *work)
     return bool(work)

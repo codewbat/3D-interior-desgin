@@ -1,0 +1,82 @@
+/* The buttons beside the selected item, and the panels for an item and for a wall */
+#item-tools { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+#item-tools > * { position: absolute; left: 0; top: 0; }
+.turn-button, .turn-knob { width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--surface); color: var(--accent); box-shadow: var(--shadow); pointer-events: auto; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.turn-button .i { width: 25px; height: 25px; }
+.turn-button:hover { background: var(--accent-tint); }
+.turn-button:active { background: var(--accent); color: #fff; }
+.turn-knob { background: none; box-shadow: none; cursor: grab; }
+.turn-knob span { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: #fff; font-size: 20px; line-height: 1; box-shadow: 0 0 0 3px var(--surface), var(--shadow); }
+.turn-knob:active { cursor: grabbing; }
+.turn-angle { min-width: 60px; padding: 3px 8px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 17px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+#item-tools .hidden { display: none; }
+
+#item-parts, #wall-parts { min-width: 0; }
+.item-about { margin: 0; }
+.tool-tabs, .tool-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tool-part h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--ink-soft); }
+.tool-part .tool-chips { margin-top: 8px; }
+.tool-part .tool-chips:first-child { margin-top: 0; }
+.item-bar .b-chip { min-height: 38px; }
+.item-bar .tool-part .color-palette { flex-wrap: wrap; gap: 8px; }
+.item-bar .tool-part .color-dot, .item-bar .tool-part .color-any { width: 30px; height: 30px; }
+.color-any.active { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.tool-step { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; border-radius: 12px; background: var(--surface-sunk); color: var(--accent); font: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
+.tool-step:hover { background: var(--accent-tint); }
+.tool-turn, .tool-length { display: flex; align-items: center; gap: 8px; }
+.tool-turn { justify-content: space-between; }
+.tool-angle { display: flex; align-items: center; gap: 3px; font-size: 18px; }
+.item-bar .field[type="number"] { width: 72px; min-height: 44px; padding: 4px 6px; text-align: center; font-size: 16px; appearance: textfield; -moz-appearance: textfield; }
+.item-bar .field::-webkit-inner-spin-button, .item-bar .field::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.tool-lengths { display: flex; flex-direction: column; gap: 6px; }
+.tool-chips + .tool-lengths { margin-top: 10px; }
+.tool-length > span { flex: 1; min-width: 52px; font-size: 15px; }
+.tool-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 252px; overflow-y: auto; scrollbar-width: thin; }
+.tool-types .style-card { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 4px 4px 6px; }
+.tool-types .card-thumb { width: 100%; height: 52px; margin: 0; background-size: cover; background-position: center; border-radius: 7px; }
+.tool-types strong { font-size: 13px; line-height: 1.2; font-weight: 500; text-align: center; }
+.tool-types .note { font-size: 12px; }
+.tool-brand { display: flex; flex-direction: column; gap: 6px; }
+.tool-brand .field { width: 100%; min-height: 44px; font: inherit; font-size: 16px; }
+
+/* Wide screen: a panel at the side, so the item is never under it */
+@media (min-width: 1060px) {
+  body:not(:has(.drawer:not(.hidden))) .item-bar:not(.hidden) { left: auto; right: var(--gap); top: calc(var(--header) + var(--gap)); bottom: auto; transform: none; width: 304px; max-height: calc(100vh - var(--header) - var(--gap) * 2); overflow-y: auto; scrollbar-width: thin; flex-wrap: wrap; gap: 10px; padding: 14px 16px 16px; }
+  body:not(:has(.drawer:not(.hidden))) .item-bar-info { flex: 1; }
+  body:not(:has(.drawer:not(.hidden))) :is(#item-parts, #wall-parts) { width: 100%; display: flex; flex-direction: column; gap: 14px; }
+  body:not(:has(.drawer:not(.hidden))) .tool-tabs { display: none; }
+  body:not(:has(.drawer:not(.hidden))):has(.item-bar:not(.hidden)) .ai-prompt-dock { left: calc((100vw - 304px - var(--gap)) / 2); width: min(720px, calc(100vw - 304px - 48px)); }
+}
+/* With a drawer open, and on smaller screens: a bar at the bottom, one part open at a time */
+@media (max-width: 1059px) { .item-bar { flex-wrap: wrap; width: min(560px, calc(100vw - 16px)); max-height: 46vh; overflow-y: auto; gap: 6px 10px; } #item-parts, #wall-parts { width: 100%; } }
+.tool-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.tool-tabs .b-chip { flex: none; }
+@media (min-width: 1060px) { body:has(.drawer:not(.hidden)) .item-bar { flex-wrap: wrap; width: min(560px, calc(100vw - var(--drawer) - 48px)); } body:has(.drawer:not(.hidden)):has(#sidebar:not(.collapsed)) .item-bar { left: calc((100vw - var(--drawer) + 236px) / 2); width: min(560px, calc(100vw - var(--drawer) - 308px)); } body:has(.drawer:not(.hidden)) :is(#item-parts, #wall-parts) { width: 100%; } body:has(.drawer:not(.hidden)) .tool-part:not(.open) { display: none; } }
+@media (max-width: 1059px) {
+  .tool-part:not(.open) { display: none; }
+  .tool-part { margin-top: 8px; }
+  #item-parts .tool-part h3 { display: none; }
+  .tool-types { display: flex; max-height: none; overflow: auto hidden; }
+  .tool-types .style-card { width: 104px; flex: none; }
+  .tool-lengths { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+  .tool-length > span { min-width: 48px; }
+  .item-bar .b-chip { min-height: 44px; padding-inline: 16px; }
+  .item-bar .tool-part .color-dot, .item-bar .tool-part .color-any { width: 38px; height: 38px; }
+}
+@media (max-width: 640px) {
+  .item-bar { max-height: 40vh; }
+  #wall-parts .color-palette { flex-wrap: nowrap; overflow-x: auto; padding: 4px; scrollbar-width: none; }
+  #wall-parts .color-palette > * { flex: none; }
+  /* The ideas above the prompt box give their place to the panel */
+  body:has(.item-bar:not(.hidden)) .ideas { display: none; }
+  .item-bar { bottom: calc(var(--bar) + 72px); }
+  body:has(.drawer:not(.hidden)) #item-tools { display: none; }
+}
+/* A phone held sideways: the panel at the side, or it would cover the whole room */
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 1059px) {
+  .item-bar:not(.hidden) { left: auto; right: 8px; top: calc(var(--header) + 8px); bottom: 8px; transform: none; width: 264px; max-height: none; align-content: flex-start; }
+  .tool-tabs { flex-wrap: wrap; }
+  body:has(.item-bar:not(.hidden)) .ideas { display: none; }
+  body:has(.item-bar:not(.hidden)) .ai-prompt-dock { left: 8px; right: auto; transform: none; width: calc(100vw - 288px); }
+}
+@media print { #item-tools { display: none; } }

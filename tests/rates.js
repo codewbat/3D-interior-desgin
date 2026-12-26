@@ -5,7 +5,7 @@ const root = path.join(__dirname, '..');
 const anything = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? function* () {} : anything), apply: () => anything, construct: () => anything, set: () => true });
 const saved = {}, localStorage = { getItem: k => (k in saved ? saved[k] : null), setItem: (k, v) => { saved[k] = String(v); }, removeItem: k => { delete saved[k]; } };
 const ctx = vm.createContext({ THREE: anything, document: anything, window: anything, navigator: anything, localStorage, indexedDB: anything, location: anything, console, setTimeout, clearTimeout, performance, TextDecoder, addEventListener() {}, fetch: () => new Promise(() => {}) });
-['models', 'furniture', 'rooms', 'budget', 'app', 'commands', 'studio', 'rates'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, `${f}.js`), 'utf8'), ctx, { filename: `${f}.js` }));
+['models', 'furniture', 'furniture-seating', 'furniture-beds', 'furniture-tables', 'furniture-openings', 'furniture-events', 'rooms', 'budget', 'app', 'commands', 'studio', 'rates'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, `${f}.js`), 'utf8'), ctx, { filename: `${f}.js` }));
 const run = code => vm.runInContext(code, ctx);
 const plain = v => JSON.parse(JSON.stringify(v));
 

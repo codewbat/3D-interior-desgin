@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), assert = r
 const root = path.join(__dirname, '..');
 const anything = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? function* () {} : anything), apply: () => anything, construct: () => anything, set: () => true });
 const ctx = vm.createContext({ THREE: anything, document: anything, window: anything, navigator: anything, localStorage: anything, indexedDB: anything, location: anything, console, setTimeout, clearTimeout, performance, addEventListener() {}, fetch: () => new Promise(() => {}) });
-['models', 'furniture', 'rooms', 'budget', 'app', 'commands', 'studio', 'shape', 'facts'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, `${f}.js`), 'utf8'), ctx, { filename: `${f}.js` }));
+['models', 'furniture', 'furniture-seating', 'furniture-beds', 'furniture-tables', 'furniture-openings', 'furniture-events', 'rooms', 'budget', 'app', 'commands', 'studio', 'shape', 'facts'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, `${f}.js`), 'utf8'), ctx, { filename: `${f}.js` }));
 const run = code => vm.runInContext(code, ctx), plain = v => JSON.parse(JSON.stringify(v));
 run('refreshScene = () => {}; camera = { position: { x: 3, y: 4, z: 5 } }; controls = { target: { x: 0, y: 0, z: 0 } }; var said = []; showGlobalToast = (t, m) => said.push(`${t}: ${m}`); showUndoToast = t => said.push(t); selectItem = () => {}; lengthUnit = "m";');
 

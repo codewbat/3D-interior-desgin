@@ -402,9 +402,10 @@ input[type=range] { width: 100%; height: 24px; accent-color: var(--accent); }
 }
 @media (max-width: 900px) {
   .badge, .brand .chev { display: none; }
-  .design-name { width: 130px; }
+  .design-name { width: 130px; max-width: 100%; }
   .item-bar { flex-wrap: wrap; justify-content: space-between; gap: 6px 10px; width: min(480px, calc(100vw - 16px)); }
 }
+@media (max-width: 760px) { .budget-pill-label, .stat-delta { display: none; } } /* or the name lies over the undo buttons */
 /* Phone: tools move to a labelled bar at the bottom, within thumb reach */
 @media (max-width: 640px) {
   :root { --gap: 8px; --bar: 58px; }

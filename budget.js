@@ -19,8 +19,11 @@ const PRICES = {
 };
 let activeRates = null; // the open design's rate list, already checked by cleanRates(); null means sample prices
 const ownRate = key => !!activeRates && typeof activeRates.rates[key] === 'number';
+// The company's price master (master.js) counts after the design's own rate list, before the samples
+const companyRate = key => { const inr = typeof Master === 'undefined' ? null : Master.price(key); return typeof inr === 'number' ? inr / USD_TO_INR : null; };
+const priceSource = key => (ownRate(key) ? 'rate' : companyRate(key) !== null ? 'company' : 'sample');
 const rate = (key, sampleUSD) => (ownRate(key) ? activeRates.rates[key] / (activeRates.currency === 'INR' ? USD_TO_INR : 1)
-  : sampleUSD * (1 + (activeRates ? activeRates.percent : 0) / 100));
+  : companyRate(key) ?? sampleUSD * (1 + (activeRates ? activeRates.percent : 0) / 100));
 
 // A style the price table does not know costs the same as the first one in it
 const known = (group, style) => (Object.prototype.hasOwnProperty.call(PRICES[group], style) ? style : Object.keys(PRICES[group])[0]);
@@ -36,7 +39,38 @@ const clothPrice = id => { const c = getTableWrapInfo(id); return rate(`cloth.${
 const sashPrice = id => { const s = getChairSashInfo(id); return rate(`sash.${s.id}`, s.rate_usd); };
 const flowersPrice = id => { const f = getFloralBloomInfo(id); return rate(`flowers.${f.id}`, f.price_usd); };
 const floorPrice = id => { const f = getFlooringMaterialInfo(id); return rate(`floor.${f.id}`, f.rate_per_sqm_usd); };
-const itemPrice = type => rate(`item.${type}`, Furniture.ITEMS[type].price);
+// An added item can have a price for its size and its brand. The most exact key the rate
+// list knows wins, then the most exact one of the company, then the sample for that size.
+const brandKey = b => String(b).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+function itemKeys({ t, o, b }) {
+  const options = Furniture.ITEMS[t].options, option = options && options.length ? (options.find(x => x.id === o) || options[0]).id : null, brand = b && brandKey(b);
+  return [brand && `item.${t}.${option || '-'}.${brand}`, option && `item.${t}.${option}`, `item.${t}`].filter(Boolean);
+}
+// The same thing in better material and make. Its price follows the standard one, whoever set that
+const GRADES = { 2: { label: 'Premium', times: 1.6, about: 'better wood, cloth and fittings' }, 3: { label: 'Luxury', times: 2.5, about: 'the best material and a top maker' } };
+const gradeable = t => { const d = Furniture.ITEMS[t]; return !!d && d.price > 0 && !/^(plant|ceiling_fan|table_fan)/.test(t); };
+const gradeOf = it => (it && (it.g === 2 || it.g === 3) && gradeable(it.t) ? GRADES[it.g] : null);
+// What one item costs, for an item of a design or just a type: { usd, key, source }
+function itemPriceInfo(it) {
+  it = typeof it === 'string' ? { t: it } : it;
+  const info = standardPrice(it), grade = gradeOf(it);
+  return grade ? { ...info, usd: info.usd * grade.times } : info;
+}
+function standardPrice(it) {
+  const def = Furniture.ITEMS[it.t];
+  if (!def) return { usd: 0, key: '', source: 'sample' };
+  const keys = itemKeys(it), found = keys.find(ownRate) || keys.find(k => companyRate(k) !== null), option = Furniture.optionOf(def, it.o) || (def.options || [])[0];
+  const key = found || (option ? `item.${it.t}.${option.id}` : `item.${it.t}`);
+  // The company's one price for an item is that of its first size; the other sizes follow in the
+  // proportion of the sample prices, so that a single bed never costs what a king bed does
+  const first = (def.options || [])[0];
+  if (option && option !== first && key === `item.${it.t}` && !ownRate(key) && option.price > 0 && first.price > 0) {
+    return { usd: Math.round(companyRate(key) * USD_TO_INR * option.price / first.price / 10) * 10 / USD_TO_INR, key, source: 'company' };
+  }
+  return { usd: rate(key, option && option.price !== undefined ? option.price : def.price), key, source: priceSource(key) };
+}
+const itemPrice = it => itemPriceInfo(it).usd;
+const isOff = type => typeof Master !== 'undefined' && Master.off(type);
 const curtainPrice = drop => listed('curtain', 'base') + drop * listed('curtain', 'drop');
 
 const stageKeys = shape => ['stage.base', 'stage.area', ...(shape === 'tiered_oval' || shape === 'curved_front' ? [`stage.${shape}`] : [])];
@@ -49,8 +83,8 @@ function chairPrice(style, frameColor, cushionColor, cushionRate) {
   const s = known('chair', style), extras = [];
   if (frameColor === 0xd4af37) extras.push(s === 'velvet_armchair' ? 'gold_velvet' : 'gold'); else if (frameColor === 0xe2e8f0) extras.push('chrome');
   if (chairCushionRate({ cushionColor, cushionRate }) > 0) extras.push('velvet');
-  const own = ownRate(`chair.${s}`), charged = extras.filter(e => !own || ownRate(`extra.${e}`));
-  return { usd: charged.reduce((sum, e) => sum + listed('extra', e), listed('chair', s)), keys: [`chair.${s}`, ...extras.map(e => `extra.${e}`)], real: own };
+  const from = priceSource(`chair.${s}`), charged = extras.filter(e => from === 'sample' || priceSource(`extra.${e}`) === from);
+  return { usd: charged.reduce((sum, e) => sum + listed('extra', e), listed('chair', s)), keys: [`chair.${s}`, ...extras.map(e => `extra.${e}`)], source: from };
 }
 
 const partShown = (state, part) => !(state.hidden && state.hidden[part]);
@@ -62,9 +96,12 @@ const floorArea = state => state.room.width * state.room.length - (state.room.no
 
 function priceScene(state) {
   const lineItems = [];
-  // keys: the price list entries behind a line; real: none of its price is a sample
-  const line = (category, name, specs, unitRateUSD, count, keys, real = keys.every(ownRate)) => {
-    if (count > 0 && (unitRateUSD > 0 || real)) lineItems.push({ category, name, specs, unitRateUSD, count, subtotalUSD: unitRateUSD * count, keys, real });
+  // keys: the price list entries behind a line; source: 'rate' (the design's list), 'company' or
+  // 'sample', which is said as soon as any part of the price is one; real: no part of it is a sample
+  const worst = keys => { const from = keys.map(priceSource); return ['sample', 'company', 'rate'].find(s => from.includes(s)); };
+  const line = (category, name, specs, unitRateUSD, count, keys, source = worst(keys), more = {}) => {
+    const real = source !== 'sample';
+    if (count > 0 && (unitRateUSD > 0 || real)) lineItems.push({ category, name, specs, unitRateUSD, count, subtotalUSD: unitRateUSD * count, keys, real, source, ...more });
   };
   const { room } = state;
 
@@ -75,7 +112,7 @@ function priceScene(state) {
     line('tables', 'Tables', `${(tables.radius * 2).toFixed(1)} m wide`, tablePrice(tables.radius), tables.count, [`table.${tableSize(tables.radius)}`]);
     line('tables', cloth.name, 'Tablecloth', clothPrice(cloth.id), tables.count, [`cloth.${cloth.id}`]);
     const chair = chairPrice(chairs.style, chairs.frameColor, chairs.cushionColor, chairs.cushionRate);
-    line('chairs', 'Chairs', `${chairs.countPerTable} at each table`, chair.usd, seats, chair.keys, chair.real);
+    line('chairs', 'Chairs', `${chairs.countPerTable} at each table`, chair.usd, seats, chair.keys, chair.source);
     line('chairs', sash.name, 'Chair sash', sashPrice(sash.id), seats, [`sash.${sash.id}`]);
     if (partShown(state, 'stage')) {
       line('stage', PART_NAMES.stage, `${stage.width} m × ${stage.depth} m`, stagePrice(stage), 1, stageKeys(stage.shape));
@@ -89,12 +126,13 @@ function priceScene(state) {
     if (state.buffetTable && state.buffetTable.hasBuffet) line('buffet', 'Buffet counter', '4 m with serving dishes', itemPrice('buffet'), 1, ['item.buffet']);
   }
 
-  // Everything added by hand, one line per kind
+  // Everything added by hand, one line per kind, size on offer and brand
   const kinds = new Map();
-  state.items.forEach(it => kinds.set(it.t === 'file' ? `file:${it.name}` : it.t, (kinds.get(it.t === 'file' ? `file:${it.name}` : it.t) || 0) + 1));
-  kinds.forEach((n, t) => {
-    const def = Furniture.ITEMS[t];
-    if (def) line(def.group, def.name, `${def.size[0]} × ${def.size[1]} × ${def.size[2]} m`, itemPrice(t), n, [`item.${t}`]);
+  state.items.filter(it => Furniture.ITEMS[it.t]).forEach(it => { const k = JSON.stringify([itemKeys(it)[0], it.b || '', gradeOf(it) ? it.g : 0]); kinds.set(k, [...(kinds.get(k) || []), it]); });
+  kinds.forEach(same => {
+    const [it] = same, def = Furniture.ITEMS[it.t], { usd, key, source } = itemPriceInfo(it), option = Furniture.optionOf(def, it.o) || (def.options || [])[0];
+    const sizes = [...new Set(same.map(x => Furniture.sizeOf(x).map(v => +v.toFixed(2)).join(' × ')))], size = sizes.length > 1 ? 'different sizes' : `${sizes[0]} m`;
+    line(def.group, [def.name, it.b, (gradeOf(it) || {}).label].filter(Boolean).join(', '), option ? `${option.label}, ${size}` : size[0].toUpperCase() + size.slice(1), usd, same.length, [key], source, it.b ? { brandKey: itemKeys(it)[0] } : {});
   });
 
   const wallMetres = (state.innerWalls || []).reduce((sum, w) => sum + w.len, 0);
@@ -178,11 +216,12 @@ function budgetSlots(state, locks) {
 
   // Added items: cheaper twins, and decoration that can go
   const kinds = new Map();
-  state.items.filter(it => !it.locked && Furniture.ITEMS[it.t]).forEach(it => kinds.set(it.t, (kinds.get(it.t) || new Set()).add(it.id)));
-  kinds.forEach((ids, t) => { // by id: a swapped item must not be swapped again as its new kind
-    const n = ids.size, def = Furniture.ITEMS[t], twin = def.swap && Furniture.ITEMS[def.swap], options = [], many = n > 1 ? `${n} × ` : '';
-    if (twin && itemPrice(def.swap) < itemPrice(t)) options.push({ q: 55, note: `${many}${def.name} becomes ${twin.name.toLowerCase()} (saves ${money((itemPrice(t) - itemPrice(def.swap)) * n)})`, apply: st => st.items.forEach(it => { if (ids.has(it.id)) { it.t = def.swap; it.c = (twin.colors || []).includes(it.c) ? it.c : defaultColor(def.swap); } }) });
-    if (def.extra) options.push({ q: 0, removes: true, note: `Leave out ${many}${def.name.toLowerCase()} (saves ${money(itemPrice(t) * n)})`, apply: st => { st.items = st.items.filter(it => !ids.has(it.id)); } });
+  state.items.filter(it => !it.locked && Furniture.ITEMS[it.t]).forEach(it => kinds.set(it.t, [...(kinds.get(it.t) || []), it]));
+  kinds.forEach((same, t) => { // by id: a swapped item must not be swapped again as its new kind
+    const ids = new Set(same.map(it => it.id)), n = same.length, now = same.reduce((sum, it) => sum + itemPrice(it), 0);
+    const def = Furniture.ITEMS[t], twin = def.swap && !isOff(def.swap) && Furniture.ITEMS[def.swap], options = [], many = n > 1 ? `${n} × ` : '';
+    if (twin && itemPrice(def.swap) * n < now) options.push({ q: 55, note: `${many}${def.name} becomes ${twin.name.toLowerCase()} (saves ${money(now - itemPrice(def.swap) * n)})`, apply: st => st.items.forEach(it => { if (ids.has(it.id)) { Furniture.changeKind(it, def.swap); if (twin.colors && !twin.colors.includes(it.c)) it.c = twin.colors[0]; } }) });
+    if (def.extra) options.push({ q: 0, removes: true, note: `Leave out ${many}${def.name.toLowerCase()} (saves ${money(now)})`, apply: st => { st.items = st.items.filter(it => !ids.has(it.id)); } });
     if (options.length) slot(def.group, def.extra ? 3 : 7, 100, options);
   });
 
@@ -256,60 +295,17 @@ function tablesThatFit(state, targetUSD, locks = protectedCategories) {
   return low;
 }
 
-// ---------------------------------------------------------- budget panel
+// ---------------------------------------------------------- budget panel (the suggestions are in advisor.js)
+// "₹7.9 lakh" is read faster than "₹7,90,412"
+function shortPrice(usd) {
+  if (activeCurrency !== 'INR') return formatPrice(usd);
+  const inr = Math.abs(usd) * USD_TO_INR;
+  if (inr >= 99.95e5) return `₹${+(inr / 1e7).toFixed(2)} crore`;
+  if (inr >= 99950) return `₹${+(inr / 1e5).toFixed(1)} lakh`;
+  return `₹${(inr >= 1000 ? Math.round(inr / 100) * 100 : Math.round(inr)).toLocaleString('en-IN')}`;
+}
+
 const targetUSD = () => (activeCurrency === 'INR' ? userTargetBudget / USD_TO_INR : userTargetBudget);
-
-// The cards are for one exact design and target; Apply on old ones would undo newer work
-let _plansFor = '';
-const planInputs = () => JSON.stringify([sceneState, userTargetBudget, activeCurrency]);
-function hideOldPlans() {
-  const box = document.getElementById('ai-tradeoff-box');
-  if (!box.classList.contains('hidden') && planInputs() !== _plansFor) box.classList.add('hidden');
-}
-
-function showBudgetPlans() {
-  _plansFor = planInputs();
-  const box = document.getElementById('tradeoff-cards-container');
-  box.innerHTML = '';
-  document.getElementById('ai-tradeoff-box').classList.remove('hidden');
-  const target = targetUSD(), now = priceScene(sceneState).totalUSD;
-  const plans = ['balanced', 'economy', 'luxury'].map(m => planForBudget(sceneState, target, m));
-  const text = (tag, cls, value) => { const el = document.createElement(tag); el.className = cls; el.textContent = value; return el; };
-
-  if (plans[0].minUSD > target) {
-    const note = text('p', 'plan-warning', `This design cannot go below ${formatPrice(plans[0].minUSD)}, so ${formatTarget()} is ${formatPrice(plans[0].minUSD - target)} short.`);
-    box.append(note);
-    const fit = sceneState.roomType === 'hall' ? tablesThatFit(sceneState, target) : 0;
-    if (fit > 0) {
-      const btn = text('button', 'btn btn-outline', `Use ${fit} tables (${fit * sceneState.chairs.countPerTable} seats)`);
-      btn.addEventListener('click', () => { sceneState.tables.count = fit; ensureSpatialCoordinates(true); refreshScene(); showBudgetPlans(); });
-      box.append(btn);
-    }
-  }
-  const seen = new Set();
-  plans.filter(p => p.state).forEach(p => {
-    const key = JSON.stringify(p.changes);
-    if (seen.has(key)) return;
-    seen.add(key);
-    const card = document.createElement('article');
-    card.className = 'tradeoff-plan-card';
-    const top = text('div', 'tradeoff-plan-top', '');
-    top.append(text('span', '', PLAN_NAMES[p.mode]), text('span', '', formatPrice(p.costUSD)));
-    const diff = now - p.costUSD;
-    card.append(top, text('div', 'note', !p.changes.length ? 'No change needed. The design already fits.' : `${diff >= 0 ? 'Saves' : 'Adds'} ${formatPrice(Math.abs(diff))}${p.possible ? '' : ', still over budget'}`));
-    if (p.changes.length) {
-      const list = document.createElement('ul');
-      p.changes.forEach(c => list.append(text('li', '', c)));
-      const btn = text('button', 'btn btn-outline', 'Apply');
-      btn.addEventListener('click', () => { applyBudgetPlan(p); showBudgetPlans(); });
-      const see = text('button', 'btn btn-outline', 'Compare'), row = text('div', 'plan-actions', '');
-      see.addEventListener('click', () => Compare.open(p));
-      row.append(see, btn);
-      card.append(list, row);
-    }
-    box.append(card);
-  });
-}
 
 function applyBudgetPlan(plan) {
   sceneState = plan.state;

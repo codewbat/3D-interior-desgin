@@ -357,7 +357,7 @@ function getFloralBloomInfo(typeId) {
 // 🏛️ BANQUET HALL COMPONENT BUILDERS
 // ============================================================================
 function renderBanquetHall() {
-  const { width, length, height, floorStyle, wallColor } = sceneState.room;
+  const { width, length, height, floorStyle, wallColor, walls } = sceneState.room;
   ensureSpatialCoordinates(false);
 
   scenePart('floor', [width, length, floorStyle, !!itemCatalogDB], g => {
@@ -368,11 +368,11 @@ function renderBanquetHall() {
     g.add(floor);
   });
 
-  scenePart('walls', [width, length, height, wallColor], g => {
-    const mat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.65 });
-    [[width, 0, -length / 2, 0], [width, 0, length / 2, Math.PI], [length, -width / 2, 0, Math.PI / 2], [length, width / 2, 0, -Math.PI / 2]].forEach(([w, x, z, turn]) => {
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(w, height), mat);
-      wall.position.set(x, height / 2, z);
+  scenePart('walls', [width, length, height, wallColor, walls], g => {
+    [['n', width, 0, -length / 2, 0], ['s', width, 0, length / 2, Math.PI], ['w', length, -width / 2, 0, Math.PI / 2], ['e', length, width / 2, 0, -Math.PI / 2]].forEach(([id, w, x, z, turn]) => {
+      const wall = new THREE.Group();
+      wall.add(wallMesh(id, w, height, 0.65)); // each wall can have a colour and finish of its own
+      wall.position.set(x, 0, z);
       wall.rotation.y = turn;
       g.add(wall);
     });
@@ -1187,24 +1187,58 @@ function applyAISuggestion(patch, title) {
 // ============================================================================
 // 🧠 CONVERSATIONAL PROMPT NLP PARSER (MULTI-DOMAIN & SCALE-AWARE)
 // ============================================================================
-function showPromptResult(changes, notUnderstood) {
+function showPromptResult(changes, notUnderstood, undoable = true) {
   const input = document.getElementById('ai-prompt-input');
   const text = changes.join(', ').replace(/#[0-9a-f]{6}/gi, hex => colorName(parseInt(hex.slice(1), 16)).toLowerCase());
   const help = roomType().hint.replace('Try ', 'try ');
   showUndoToast(!notUnderstood ? text : `${text ? `${text}. ` : ''}Not understood: “${asTyped(notUnderstood).slice(0, 80)}”; ${help}`);
-  document.getElementById('toast-undo').classList.toggle('hidden', !changes.length);
+  document.getElementById('toast-undo').classList.toggle('hidden', !changes.length || !undoable);
   if (!notUnderstood) { input.value = ''; input.style.height = ''; }
+}
+
+showPromptResult.clear = () => { const input = document.getElementById('ai-prompt-input'); input.value = ''; input.style.height = ''; };
+
+// The server's reading of a request, with the room's kinds, ids and sizes. null when there is no server.
+async function askServer(prompt) {
+  try {
+    const res = await fetch('/api/extract-prompt', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({ prompt, room: roomForModel() })
+    });
+    const json = await res.json();
+    return json.status === 'success' && json.data ? json.data : null;
+  } catch (err) {
+    console.warn('Could not read the request on the server:', err);
+    return null;
+  }
 }
 
 async function processConversationalPrompt(promptText) {
   // Whatever the browser understands by itself costs nothing and is instant
   const local = runCommands(promptText);
   const appliedChanges = local.done;
-  if (!local.rest || !isHall()) {
-    showPromptResult(appliedChanges, local.rest);
+  if (local.shown) return; // it answered "which one?"
+  if (local.asked) {
+    if (appliedChanges.length || local.rest) showPromptResult(appliedChanges, local.rest, !local.unchanged);
+    else { document.getElementById('ai-action-toast').classList.add('hidden'); showPromptResult.clear(); }
+    return;
+  }
+  if (!local.rest) {
+    showPromptResult(appliedChanges, '', !local.unchanged);
     return;
   }
   promptText = local.rest;
+  if (!isHall()) {
+    const design = designId;
+    showUndoToast('Reading your request');
+    document.getElementById('toast-undo').classList.add('hidden');
+    const data = await askServer(promptText);
+    if (designId !== design) return; // another design was opened meanwhile
+    const more = data && data.groq_powered ? runOps(cleanOps(data.ops)) : { done: [], unchanged: true };
+    if (more.asked && !appliedChanges.length) { document.getElementById('ai-action-toast').classList.add('hidden'); showPromptResult.clear(); return; }
+    showPromptResult([...appliedChanges, ...more.done], more.done.length || more.asked ? '' : promptText, !(local.unchanged && more.unchanged));
+    return;
+  }
 
   const promptLower = promptText.toLowerCase();
 
@@ -1254,26 +1288,12 @@ async function processConversationalPrompt(promptText) {
   if (nodesContainer) nodesContainer.classList.add('hidden');
   if (assembledBox) assembledBox.classList.add('hidden');
 
-  let extractionData = null;
+  const design = designId, was = JSON.stringify(sceneState);
+  const extractionData = await askServer(promptText);
+  if (designId !== design) { showGeneratingHUD(false); return; } // another design was opened meanwhile
 
-  try {
-    const res = await fetch('/api/extract-prompt', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(25000),
-      body: JSON.stringify({
-        prompt: promptText
-      })
-    });
-    const json = await res.json();
-    if (json.status === 'success' && json.data) {
-      extractionData = json.data;
-    }
-  } catch (err) {
-    console.warn("Could not read the request on the server:", err);
-  }
-
-  // Display Extracted Nodes in HUD
+  // What the model understood is only of interest while a 3D model is being made
+  const makesModel = !!(extractionData && extractionData.should_trigger_trellis && extractionData.assembled_trellis_prompt);
   if (extractionData && extractionData.nodes) {
     const n = extractionData.nodes;
     const targetElem = document.getElementById('hud-node-target-val');
@@ -1286,9 +1306,9 @@ async function processConversationalPrompt(promptText) {
     if (styleElem) styleElem.textContent = n.style_aesthetic || '-';
     if (matElem) matElem.textContent = `${n.primary_material || ''} • ${n.secondary_material || ''}`;
     if (geomElem) geomElem.textContent = n.geometry_silhouette || '-';
-    if (nodesContainer) nodesContainer.classList.remove('hidden');
+    if (nodesContainer && makesModel) nodesContainer.classList.remove('hidden');
 
-    if (assembledTextElem && extractionData.assembled_trellis_prompt) {
+    if (assembledTextElem && makesModel) {
       assembledTextElem.textContent = extractionData.assembled_trellis_prompt;
       if (assembledBox) assembledBox.classList.remove('hidden');
     }
@@ -1583,6 +1603,7 @@ async function processConversationalPrompt(promptText) {
       // The answer came from outside, so it passes the same checks as an import
       sceneState = cleanState(sceneState);
     }
+    if (extractionData.ops && extractionData.ops.length) appliedChanges.push(...runOps(cleanOps(extractionData.ops)).done);
   }
 
   // Instant 3D scene material/geometry re-render
@@ -1595,7 +1616,7 @@ async function processConversationalPrompt(promptText) {
   }
 
   // If 3D Object generation with TRELLIS is triggered
-  if (extractionData && extractionData.should_trigger_trellis && extractionData.assembled_trellis_prompt) {
+  if (makesModel) {
     const targetAsset = extractionData.target_asset || 'chair';
     updateHUDProgress(65, `TRELLIS AI: Generating 3D Neural Mesh for ${targetAsset.toUpperCase()}...`);
 
@@ -1625,9 +1646,9 @@ async function processConversationalPrompt(promptText) {
     }
   }
 
+  showPromptResult(appliedChanges, appliedChanges.length ? '' : promptText, !(local.unchanged && JSON.stringify(sceneState) === was));
+  if (!makesModel) { showGeneratingHUD(false); return; }
   updateHUDProgress(100, "Done!");
-
-  showPromptResult(appliedChanges, appliedChanges.length ? '' : promptText);
   setTimeout(() => {
     showGeneratingHUD(false);
     updateUIStats();
@@ -2036,6 +2057,14 @@ function vpOpenPicker(type, extra = {}) {
 let _vpPreviewRenderer = null;
 let _vpPreviewEnv = null;
 // Build one model with its own light and camera, ready for the shared renderer.
+// The box around a model, without its beams of light, which are far longer than the lamp
+function solidBox(root) {
+  const box = new THREE.Box3(), one = new THREE.Box3();
+  root.updateWorldMatrix(true, true);
+  root.traverse(o => { if (o.isMesh && o.material.blending !== THREE.CustomBlending) box.union(one.setFromObject(o)); });
+  return box;
+}
+
 function vpCreatePreview(type, previewConfig) {
   if (!_vpPreviewRenderer) {
     _vpPreviewRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -2056,7 +2085,7 @@ function vpCreatePreview(type, previewConfig) {
   prevScene.add(mesh);
 
   // Spin around the model's own centre
-  const box = new THREE.Box3().setFromObject(mesh);
+  const box = solidBox(mesh);
   mesh.children.forEach(c => c.position.sub(box.getCenter(new THREE.Vector3())));
   const r = Math.max(0.1, box.getBoundingSphere(new THREE.Sphere()).radius);
   const prevCamera = new THREE.PerspectiveCamera(35, 2, r * 0.1, r * 10);
@@ -3057,7 +3086,8 @@ function updateBudgetUI() {
     meterBar.className = 'meter-bar-fill ' + (pct > 105 ? 'status-danger' : (pct >= 90 ? 'status-warning' : 'status-safe'));
   }
 
-  document.querySelectorAll('.b-chip').forEach(c => c.classList.toggle('active', Number(c.dataset.value) === target));
+  document.querySelectorAll('#target-quick-chips .b-chip').forEach(c => c.classList.toggle('active', Number(c.dataset.value) === target));
+  document.getElementById('budget-in-words').textContent = activeCurrency === 'INR' && target >= 1e5 ? `That is ${shortPrice(target / USD_TO_INR)}` : '';
 
   const diff = currentCost - target;
   if (statDelta) statDelta.classList.toggle('over', diff > 0);
@@ -3113,12 +3143,17 @@ function renderReceiptTable(costData) {
   data.lineItems.forEach(item => {
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td><strong>${item.name}</strong>${sampleTag(item, data) && ' <span class="badge-tag">Sample</span>'}</td>
-      <td class="note">${item.specs}</td>
+      <td><strong></strong> <span class="badge-tag"></span></td>
+      <td class="note"></td>
       <td class="receipt-num">${lineRate(item)}</td>
       <td class="receipt-num">${item.count}</td>
       <td class="receipt-num">${formatPrice(item.subtotalUSD, activeCurrency)}</td>
     `;
+    // Names and brands are typed by people, so they are never written as HTML
+    tr.querySelector('strong').textContent = item.name;
+    tr.querySelector('.note').textContent = item.specs;
+    const tag = tr.querySelector('.badge-tag'), from = sampleTag(item, data) ? 'Sample' : item.source === 'company' ? 'Company price' : '';
+    if (from) tag.textContent = from; else tag.remove();
     tbody.appendChild(tr);
   });
 
@@ -3137,7 +3172,7 @@ function renderCatalogTab() {
   let group = '';
   priceItems().forEach(p => {
     if (p.group !== group) container.append(el('h4', { className: 'section-title', text: group = p.group }));
-    container.append(el('div', { className: 'rate-row' }, el('span', { className: 'rate-name' }, p.name, el('span', { className: 'note', text: `${p.unit}, ${ownRate(p.key) ? 'your rate' : 'sample price'}` })), el('span', { className: 'rate-price', text: formatRate(rate(p.key, p.usd)) })));
+    container.append(el('div', { className: 'rate-row' }, el('span', { className: 'rate-name' }, p.name, el('span', { className: 'note', text: `${p.unit}, ${{ rate: 'your rate', company: 'company price', sample: 'sample price' }[priceSource(p.key)]}` })), el('span', { className: 'rate-price', text: formatRate(rate(p.key, p.usd)) })));
   });
 }
 
@@ -3242,9 +3277,9 @@ function renderQuickChips() {
   const presets = activeCurrency === "INR"
     ? [
         // around what this kind of room usually costs
-        ...[0.4, 0.6, 0.8, 1, 1.5].map(k => roomType().budgetINR * k).map(v => ({ label: `₹${+(v / 1e5).toFixed(1)} lakh`, val: v }))
+        ...[0.6, 1, 1.5, 2, 3].map(k => roomType().budgetINR * k).map(v => { const step = v >= 1e6 ? 5e5 : v >= 3e5 ? 1e5 : 5e4; return Math.round(v / step) * step; }).filter((v, i, all) => all.indexOf(v) === i).map(v => ({ label: `₹${+(v / 1e5).toFixed(1)} lakh`, val: v }))
       ]
-    : [0.4, 0.6, 0.8, 1, 1.5].map(k => Math.round(roomType().budgetINR * k / USD_TO_INR / 500) * 500 || 500).map(v => ({ label: `$${v.toLocaleString('en-US')}`, val: v }));
+    : [0.6, 1, 1.5, 2, 3].map(k => Math.round(roomType().budgetINR * k / USD_TO_INR / 500) * 500 || 500).map(v => ({ label: `$${v.toLocaleString('en-US')}`, val: v }));
 
   presets.forEach(p => {
     const chip = document.createElement('button');
@@ -3257,6 +3292,7 @@ function renderQuickChips() {
       if (input) input.value = p.val;
       renderQuickChips();
       updateBudgetUI();
+      hideOldPlans();
     });
     container.appendChild(chip);
   });
@@ -3285,6 +3321,7 @@ function setupBudgetEventListeners() {
       if (tabKey === 'catalog') renderCatalogTab();
       if (tabKey === 'quote') renderReceiptTable();
       if (tabKey === 'rates') renderRatesTab(true);
+      if (tabKey === 'manager') hideOldPlans();
     });
   });
 
@@ -3303,11 +3340,11 @@ function setupBudgetEventListeners() {
       if (!isNaN(val) && val > 0) {
         userTargetBudget = val;
         updateBudgetUI();
+        hideOldPlans();
       }
     });
   }
 
-  document.getElementById('btn-run-ai-adjust').addEventListener('click', showBudgetPlans);
 
   // Dimension Sliders Real-time Handlers
   const sRadius = document.getElementById('slider-table-radius');
@@ -3450,8 +3487,8 @@ function updateHUDProgress(percent, msg) {
 function colorName(value) {
   const named = {
     Crimson: 0x721121, Emerald: 0x143622, Navy: 0x0e1f3d, 'Royal blue': 0x1e3a8a, Gold: 0xd4af37, Purple: 0x4a154b,
-    Black: 0x111317, Ivory: 0xfdfbf7, Silver: 0xc0c0c0, Blush: 0xe3c9c0, Pink: 0xe3b7b7, Rose: 0xb76e79, Red: 0x9b1c2c, Green: 0x4f7a52, Sage: 0xb9c4ae, Blue: 0x2f4b8c, Yellow: 0xe0b83c, Cream: 0xefe5d0, White: 0xf4f3ef,
-    Beige: 0xd8c9b0, Grey: 0x8b9094, Teal: 0x2f5b63, Saffron: 0xd97706, Brown: 0x6b4630, 'Dark brown': 0x4b2e20
+    Black: 0x111317, Charcoal: 0x2b2b2d, Ivory: 0xfdfbf7, Silver: 0xc0c0c0, Blush: 0xe3c9c0, Pink: 0xe3b7b7, Rose: 0xb76e79, Red: 0x9b1c2c, Green: 0x4f7a52, Sage: 0xb9c4ae, Blue: 0x2f4b8c, Yellow: 0xe0b83c, Cream: 0xefe5d0, White: 0xf4f3ef,
+    Beige: 0xd8c9b0, Grey: 0x8b9094, Teal: 0x2f5b63, Saffron: 0xd97706, Brown: 0x6b4630, 'Dark brown': 0x4b2e20, 'Light brown': 0x9a6b40, Tan: 0xc8a06e, Terracotta: 0xb5563c, Olive: 0x8a9a7b
   };
   const rgb = v => [v >> 16 & 255, v >> 8 & 255, v & 255];
   const distance = v => rgb(v).reduce((sum, c, k) => sum + (c - rgb(value)[k]) ** 2, 0);

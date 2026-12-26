@@ -10,8 +10,8 @@
 // ============================================================================
 const Home = (() => {
   const KEY = 'studio:home:', OPEN_KEY = 'studio:home-open', ID = /^[a-z0-9]{4,20}$/, FROM_PLAN = /^(open|wall)\d+$/;
-  const TYPES = ['living', 'bedroom', 'kitchen', 'bath', 'office', 'custom'], OUTDOOR = /balcon|terrace|wash|utility|veranda|sit ?-?out|deck|porch/i;
-  const MOST = { size: 100, walls: 800, openings: 300, rooms: 60 };
+  const TYPES = ['living', 'bedroom', 'kitchen', 'bath', 'office', 'event', 'custom'], OUTDOOR = /balcon|terrace|wash|utility|veranda|sit ?-?out|deck|porch/i;
+  const MOST = { size: 100, walls: 800, openings: 300, rooms: 60, guests: 5000, slanted: 40 };
   const HEAD = 2.1, SILL = 0.9, CUT = 1.2; // top of doors and windows, bottom of windows, height of cut walls
   const plain = v => JSON.parse(JSON.stringify(v)), cm = v => +v.toFixed(2), mm = v => +v.toFixed(3);
   const swapIn = (state, fn) => { const was = sceneState; sceneState = state; try { return fn(); } finally { sceneState = was; } };
@@ -53,7 +53,10 @@ const Home = (() => {
       };
     }).filter(Boolean);
     if (!rooms.length) return null;
+    const slanted = list(raw.slanted, MOST.slanted).filter(l => Array.isArray(l) && l.length === 4 && l.every(Number.isFinite)).map(l => [...point(l.slice(0, 2)), ...point(l.slice(2))]);
     return {
+      ...(raw.venue && Number.isFinite(raw.venue.guests) ? { venue: { guests: Math.round(clamp(raw.venue.guests, 1, MOST.guests)) } } : {}), // a place for events, not a home
+      ...(slanted.length ? { slanted } : {}), // walls the reader saw but cannot build, as lines
       size: [W, L], height: cm(clamp(Number.isFinite(raw.height) ? raw.height : 2.9, 2.2, 6)), rooms,
       walls: list(raw.walls, MOST.walls).map(b => box(b, 0.01)).filter(Boolean),
       openings: list(raw.openings, MOST.openings).map(o => ({ type: o.type, rect: box(o.rect, 0.01), leaf: isPoint(o.leaf) ? point(o.leaf) : null })).filter(o => o.rect && ['door', 'window', 'open'].includes(o.type))
@@ -95,7 +98,7 @@ const Home = (() => {
   }
   const saveHome = (home, docs) => {
     const ok = writeAll([...docs.map(d => [SAVE_KEY + d.id, JSON.stringify(d)]), [KEY + home.id, JSON.stringify(home)]]);
-    if (ok) docs.forEach(d => announce('saved', d)); // the account copies them from here
+    if (ok) { docs.forEach(d => announce('saved', d)); announce('home-saved', { id: home.id }); } // the account copies them from here
     else showGlobalToast('Not saved: storage is full or blocked', 'Nothing was changed. Delete a design or a home you do not need, then try again.', 8000);
     return ok;
   };
@@ -190,15 +193,20 @@ const Home = (() => {
     return { items, walls: inner.sort((a, b) => b.len - a.len).slice(0, MAX_INNER_WALLS), keep, doors };
   }
 
+  // An event hall is edited as a room of the user's own size
+  const kindOf = type => (type === 'event' ? 'custom' : type);
+  // The guests of a venue, shared among its halls by their size
+  const guestsOf = (plan, room) => (plan.venue && room.type === 'event' ? Math.round(plan.venue.guests * room.area / plan.rooms.filter(r => r.type === 'event').reduce((n, r) => n + r.area, 0)) : 0);
+
   // The complete state of a new room
   function roomState(plan, room, furnished = true) {
-    const raw = freshState(room.type), seed = [...room.name].reduce((n, c) => n + c.codePointAt(0), 0); // colours differ from room to room, and stay when the plan is corrected
+    const raw = freshState(kindOf(room.type)), seed = [...room.name].reduce((n, c) => n + c.codePointAt(0), 0); // colours differ from room to room, and stay when the plan is corrected
     Object.assign(raw.room, { width: cm(room.box[2] - room.box[0]), length: cm(room.box[3] - room.box[1]), height: plan.height, notch: room.cut });
-    if (OUTDOOR.test(room.name)) raw.room.floorStyle = 'italian_white_marble';
+    if (OUTDOOR.test(room.name) || room.type === 'event') raw.room.floorStyle = 'italian_white_marble';
     raw.items = [];
     const st = cleanState(raw), parts = partsOf(plan, room, st.room);
     const out = cleanState({ ...plain(st), items: parts.items, innerWalls: parts.walls });
-    if (furnished) swapIn(out, () => furnish(room, seed, parts));
+    if (furnished) swapIn(out, () => furnish(room, seed, { ...parts, guests: guestsOf(plan, room) }));
     return plain(out);
   }
 
@@ -208,9 +216,9 @@ const Home = (() => {
   // gets the same furniture.
   // ==========================================================================
   // Free floor needed in front of a thing to use it
-  const USE = { wardrobe: 0.55, bookshelf: 0.5, sideboard: 0.6, kitchen: 0.75, fridge: 0.6, toilet: 0.4, basin: 0.4, shower: 0.35, tv_unit: 0.4 };
+  const USE = { buffet: 1, wardrobe: 0.55, bookshelf: 0.5, sideboard: 0.6, kitchen: 0.75, fridge: 0.6, toilet: 0.4, basin: 0.4, shower: 0.35, tv_unit: 0.4 };
 
-  function furnish(room, seed, { keep, doors }) {
+  function furnish(room, seed, { keep, doors, guests }) {
     const { width: W, length: L, height: H } = sceneState.room, area = floorArea(sceneState), used = []; // used: floor other furniture must leave free
     const pick = type => { const c = Furniture.ITEMS[type].colors; return c && c[(seed + 1) % c.length]; };
     const rect = it => ({ x: it.x, z: it.z, ...footprint(it) });
@@ -400,7 +408,73 @@ const Home = (() => {
       fan();
     }
 
-    ({ bedroom, living, kitchen, bath, office, custom: () => { if (!/wash|utility|store/i.test(room.name)) plant('plant_snake'); } })[room.type]();
+    // ---- event hall: the stage at one end, a free aisle to it, round tables on both sides
+    function event() {
+      const has = t => !!Furniture.ITEMS[t] && !isOff(t), sizes = t => { const d = Furniture.ITEMS[t]; return (d.options && d.options.length ? d.options : [{ size: d.size }]).map(o => ({ id: o.id, w: o.size[0], d: o.size[1], h: o.size[2] })); };
+      const put = (s, t, dx, dz, more) => Object.assign(member(s, [t, dx, dz]), more), sized = o => (o.id ? { o: o.id } : {}), main = [...doors].sort((a, b) => b.wide - a.wide)[0];
+      const across = w => w.to - w.from, inTo = w => ('ns'.includes(w.face) ? L : W), facing = { n: 's', s: 'n', e: 'w', w: 'e' };
+      const cost = w => (inTo(w) < across(w) * 0.95 ? 3 : 0) + doors.filter(d => d.wall.id === w.id).length * 2 + (main && main.wall.id === w.id ? 5 : 0) - (main && main.wall.face === facing[w.face] ? 2 : 0);
+      const ends = roomWalls().filter(w => across(w) >= 3).sort((a, b) => cost(a) - cost(b));
+
+      // The widest stage that leaves the hall to the guests, as near the middle of its wall as it fits
+      function stageOn(wall) {
+        const from = (wall.from + wall.to) / 2, turn = (WALL_TURN[wall.face] + 360) % 360, deepest = inTo(wall) * 0.28;
+        for (const o of sizes('stage_platform').filter(q => q.w <= across(wall) * 0.62 && q.d + 0.6 <= deepest && q.h + 2 < H).sort((a, b) => b.w - a.w)) {
+          for (let off = 0; off <= across(wall) / 2; off += 0.25) for (const u of off ? [from - off, from + off] : [from]) {
+            const [x, z] = wallPoint(wall, u, 0.03), s = { x, z, r: turn, u }, back = has('backdrop_drape') && sizes('backdrop_drape').filter(b => b.w <= o.w + 0.1 && b.h < H - 0.1).sort((a, b) => b.w - a.w)[0], gap = back ? back.d + 0.02 : 0;
+            const items = [...(back ? [put(s, 'backdrop_drape', 0, back.d / 2, sized(back))] : []), put(s, 'stage_platform', 0, gap + o.d / 2, sized(o))];
+            if (items.every(it => fits(it, true))) return { wall, s, items, front: gap + o.d, deck: gap + o.d * 0.4 };
+          }
+        }
+        return null;
+      }
+      let at = null;
+      if (has('stage_platform')) for (const w of ends) if ((at = stageOn(w))) break;
+      if (at) {
+        sceneState.items.push(...at.items);
+        if (has('royal_sofa')) { const sofa = put(at.s, 'royal_sofa', 0, at.deck); if (!clashOf(sofa)) sceneState.items.push(sofa); }
+      } else if (ends.length) { const w = ends[0], u = (w.from + w.to) / 2, [x, z] = wallPoint(w, u, 0.03); at = { wall: w, s: { x, z, r: (WALL_TURN[w.face] + 360) % 360, u }, items: [], front: 0 }; } else return;
+
+      const [SW, SD] = Furniture.ITEMS.banquet_set.size, SEATS_EACH = 8, GAP = 0.08, long = inTo(at.wall), wide = across(at.wall), need = Math.ceil(guests / SEATS_EACH);
+      // Seen from the stage: how far the walls are to both sides of the aisle
+      const flip = Math.sign(member(at.s, ['banquet_set', 1, 0])['ns'.includes(at.wall.face) ? 'x' : 'z'] - at.s['ns'.includes(at.wall.face) ? 'x' : 'z']), lo = flip > 0 ? at.wall.from - at.s.u : at.s.u - at.wall.to, hi = lo + wide;
+      const rows = (from, to, size, gap) => { const n = Math.floor((to - from + gap) / (size + gap)); if (n < 1) return []; const step = n > 1 ? Math.min((to - from - size) / (n - 1), size + 1.2) : 0; return Array.from({ length: n }, (_, i) => from + size / 2 + i * step); };
+      function tables(aisle) {
+        const start = sceneState.items.length, firm = used.length, half = aisle / 2, depth = rows(at.front + 1, long - 0.7, SD, GAP);
+        if (aisle) used.push(area4(at.s, 0, (at.front + long) / 2, aisle, long - at.front - 0.1));
+        // From the aisle outwards on both sides, or over the whole width
+        const cols = aisle ? [...rows(half + 0.1, hi - 0.25, SW, GAP), ...rows(half + 0.1, -lo - 0.25, SW, GAP).map(x => -x)] : rows(lo + 0.25, hi - 0.25, SW, GAP);
+        const spots = depth.flatMap(z => [...cols].sort((a, b) => Math.abs(a) - Math.abs(b)).map(x => [x, z])), tint = (Furniture.ITEMS.banquet_set.colors || [])[0];
+        let left = Math.min(need, 280 - sceneState.items.length);
+        for (const [x, z] of spots) {
+          if (left < 1) break;
+          const it = member(at.s, ['banquet_set', x, z, 0, tint]);
+          if (fits(it, true)) { sceneState.items.push(it); left--; }
+        }
+        // Tables that would shut a door in go again
+        while (sceneState.items.length > start && walkable([]).ways < waysBefore) { const near = sceneState.items.slice(start).sort((a, b) => toDoor(a) - toDoor(b))[0]; sceneState.items = sceneState.items.filter(it => it !== near); }
+        return { n: sceneState.items.length - start, back: () => { sceneState.items.length = start; used.length = firm; } };
+      }
+      const food = () => { const start = sceneState.items.length, firm = used.length; for (let i = 0; has('buffet') && i < clamp(Math.round(guests / 150), 1, 4); i++) if (!arrange([single('buffet', s => (at.wall.id === s.wall.id ? 20 : 0) + Math.max(0, long / 2 - Math.hypot(s.x - at.s.x, s.z - at.s.z)) + s.end * 0.2 - toDoor(s) * 0.3, { under: true })])) break; return () => { sceneState.items.length = start; used.length = firm; }; };
+      // With food counters and an aisle when everybody still has a seat, else what seats most
+      const aisle = clamp(wide * 0.12, 1.5, 2.4), ways = has('banquet_set') ? [[true, aisle], [false, aisle], [false, 0]] : [];
+      let best = null;
+      ways.forEach(([eat, w], i) => {
+        if (best && (best.n >= need || (w === 0 && best.n > 0 && best.n >= need * 0.6))) return; // the aisle stays unless many would stand
+        const undo = eat ? food() : () => {}, got = tables(w);
+        if (!best || got.n > best.n) best = { i, n: got.n };
+        got.back(); undo();
+      });
+      const plan = best ? ways[best.i] : [true, aisle];
+      if (plan[0]) food();
+      if (best) tables(plan[1]);
+      if (plan[1] && has('red_carpet')) {
+        const from = at.front + 0.05, length = long - from - 0.5, o = sizes('red_carpet').filter(q => length >= q.d / 2 && length <= q.d * 2 && aisle * 0.7 >= q.w / 2).sort((a, b) => Math.abs(a.d - length) - Math.abs(b.d - length))[0];
+        if (o) { const it = put(at.s, 'red_carpet', 0, from + length / 2, sized(o)), dims = cleanDims(it, [clamp(aisle * 0.7, o.w / 2, o.w * 2), length, o.h]); if (dims) it.dims = dims; const r = rect(it); if (inside(r) && !keep.some(k => !k.door && overlaps(r, k, 0.01))) sceneState.items.push(it); }
+      }
+    }
+
+    ({ bedroom, living, kitchen, bath, office, event, custom: () => { if (!/wash|utility|store/i.test(room.name)) plant('plant_snake'); } })[room.type]();
   }
 
   // ==========================================================================
@@ -472,13 +546,16 @@ const Home = (() => {
     const oldKeep = partsOf(was.plan, was.room, before.room).keep, sides = ['width', 'length', 'height', 'notch'], sizes = s => sides.map(k => s.room[k]);
     const same = [pairAll(before.items, next.items), pairAll(before.innerWalls, next.innerWalls), pairAll(oldKeep, partsOf(plan, now, next.room).keep)];
     const ours = it => !FROM_PLAN.test(it.id) || ![...before.items, ...before.innerWalls].some(o => o.id === it.id), own = it => (FROM_PLAN.test(it.id) ? { ...it, id: newId() } : it);
-    if (was.room.type === now.type && alike(sizes(before), sizes(next)) && !same.includes(null)) {
+    const other = guestsOf(was.plan, was.room) !== guestsOf(plan, now), still = was.room.type === now.type && alike(sizes(before), sizes(next)) && !same.includes(null);
+    if (still && !other) {
       const ids = new Map([...same[0], ...same[1]].map(([o, n]) => [o.id, n.id])), number = it => (ids.has(it.id) ? { ...it, id: ids.get(it.id) } : own(it));
       if ([...ids].every(([o, n]) => o === n)) return { state: doc.state, notes: [] };
       return { state: { ...old, items: old.items.map(number), innerWalls: old.innerWalls.map(number) }, notes: [] };
     }
     const fitted = 'Changed to fit the new plan.';
-    if (bareState(old) === bareState(roomState(was.plan, was.room, furnished))) return { state: roomState(plan, now, furnished), notes: [fitted] }; // nobody touched it yet
+    if (bareState(old) === bareState(roomState(was.plan, was.room, furnished))) return { state: roomState(plan, now, furnished), notes: [still ? 'Set again for the new number of guests.' : fitted] }; // nobody touched it yet
+    const count = other && now.type === 'event' ? ['The number of guests changed. Your own arrangement was kept.'] : [];
+    if (still) return { state: doc.state, notes: count };
 
     let removed = false;
     // Things of the plan: each group of fields follows the plan unless the user changed it
@@ -495,8 +572,8 @@ const Home = (() => {
     const walls = pairNear(before.innerWalls, next.innerWalls, (o, n) => (o.r === n.r ? Math.hypot(drift(o.x - n.x, grown[0]), drift(o.z - n.z, grown[1])) : 9));
     const room = { ...old.room }, lines = [...old.innerWalls.filter(ours).map(own), ...merge(next.innerWalls, walls, old.innerWalls, [['x', 'z', 'r'], ['len']])]; // the user's own first: there is a limit
     sides.forEach(k => { if (alike(old.room[k], before.room[k])) room[k] = next.room[k]; });
-    const out = cleanState({ ...old, roomType: was.room.type !== now.type ? now.type : old.roomType, room, items: [...merge(next.items, doors, old.items, [['wall', 'u'], ['y'], ['size']]), ...old.items.filter(ours).map(own)], innerWalls: lines });
-    const { keep } = partsOf(plan, now, out.room), notes = [], mine = new Map(old.items.map(it => [it.id, it]));
+    const out = cleanState({ ...old, roomType: was.room.type !== now.type ? kindOf(now.type) : old.roomType, room, items: [...merge(next.items, doors, old.items, [['wall', 'u'], ['y'], ['size']]), ...old.items.filter(ours).map(own)], innerWalls: lines });
+    const { keep } = partsOf(plan, now, out.room), notes = [...count], mine = new Map(old.items.map(it => [it.id, it]));
     let moved = false;
     swapIn(out, () => out.items.filter(it => !FROM_PLAN.test(it.id)).forEach(it => {
       const at = JSON.stringify([it.x, it.z, it.u]), had = mine.get(it.id), on = (list, o) => list.some(k => overlaps({ x: o.x, z: o.z, ...footprint(o) }, k, 0.05));
@@ -565,29 +642,33 @@ const Home = (() => {
   function remove(id) {
     const home = read(id);
     if (!home) return false;
-    const ids = Object.values(home.rooms).filter(d => store(() => localStorage.getItem(SAVE_KEY + d), null) !== null), account = ids.some(d => Account.deleteNote(d));
-    if (!confirm(`Delete “${home.name}” and the designs of its rooms? ${account ? 'They are also deleted from your account. ' : ''}This cannot be undone.`)) return false;
+    const ids = Object.values(home.rooms).filter(d => store(() => localStorage.getItem(SAVE_KEY + d), null) !== null), account = Account.deletesHome(id) || ids.some(d => Account.deleteNote(d));
+    if (!confirm(`Delete “${home.name}” and the designs of its rooms? ${account ? 'All of it is also deleted from your account. ' : ''}This cannot be undone.`)) return false;
     const onScreen = ids.includes(designId);
     if (shown && shown.home.id === id) leave();
     if (onScreen) { designId = null; clearTimeout(_saveTimer); clearTimeout(_historyTimer); } // or it would be saved back
     store(() => localStorage.removeItem(KEY + id)); // the home first: another tab must not make its rooms again
+    announce('home-deleted', { id });
     ids.forEach(d => { store(() => localStorage.removeItem(SAVE_KEY + d)); announce('deleted', { id: d }); });
     if (onScreen) restoreLast();
     syncLink();
     return true;
   }
 
-  // Signing out of a shared computer. Homes are only on this device, so they go with the
-  // designs. One whose designs were never in the account stays with them.
-  function forget(gone) {
+  // Signing out of a shared computer: account.js takes the homes away with the designs
+  function forget() {
     leave();
-    store(() => Object.keys(localStorage), []).filter(k => k.startsWith(KEY)).forEach(k => {
-      const home = read(k.slice(KEY.length)), rooms = home ? Object.values(home.rooms) : [];
-      if (rooms.some(d => gone.includes(d)) || !rooms.some(d => store(() => localStorage.getItem(SAVE_KEY + d), null) !== null)) store(() => localStorage.removeItem(k));
-    });
     store(() => sessionStorage.removeItem(OPEN_KEY));
     store(() => localStorage.removeItem(OPEN_KEY));
     syncLink();
+  }
+
+  // Two homes from one file must not look the same in the list
+  function freeName(name) {
+    const used = new Set(list().map(h => h.name.toLowerCase())), base = text(name, 40) || 'My home';
+    let free = base;
+    for (let n = 2; used.has(free.toLowerCase()); n++) free = `${base.slice(0, 39 - String(n).length)} ${n}`;
+    return free;
   }
 
   // ==========================================================================
@@ -617,7 +698,7 @@ const Home = (() => {
           state.items.forEach(it => {
             const name = itemName(it), shared = /^open\d+$/.test(it.id);
             names[name] = (names[name] || 0) + 1;
-            if (shared && doors.has(it.id)) { again++; againUSD += itemPrice(it.t); return; } // the other side of the same door
+            if (shared && doors.has(it.id)) { again++; againUSD += itemPrice(it); return; } // the other side of the same door
             if (shared) doors.add(it.id);
             total.names[name] = (total.names[name] || 0) + 1;
           });
@@ -745,11 +826,14 @@ const Home = (() => {
       if (o.type === 'open') { if (wide < 1.6) wall(r, HEAD, H); return; }
       wall(r, HEAD, H);
       if (o.type === 'window') { const sill = wide < 1 ? 1.4 : SILL; wall(r, 0, sill); pane(sill, HEAD, Math.max(1, Math.round(wide / 0.7))); return; }
+      if (wide > 1.5 && walk) { [[a0, a0 + 0.06], [a1 - 0.06, a1]].forEach(([p, q]) => piece(p, q, c1 - c0 + 0.03, 0, HEAD, WHITE)); return; } // pushed open
       if (wide > 1.5) { pane(0.01, HEAD, Math.max(2, Math.round(wide / 0.9))); return; } // too wide for a leaf: sliding glass
       [[a0, a0 + 0.045], [a1 - 0.045, a1]].forEach(([p, q]) => piece(p, q, c1 - c0 + 0.03, 0, HEAD, WHITE));
       const made = shown.facts.rooms.flatMap(f => f.state.items).find(it => it.id === `open${i}`), hex = made && made.c !== undefined ? made.c : 0x9a6b43;
-      if (!o.leaf) { piece(a0 + 0.045, a1 - 0.045, 0.045, 0.01, HEAD, hex); return; }
-      const [tx, tz] = o.leaf, along = flat ? tx : tz, out = (flat ? tz : tx) - mid, hinge = Math.abs(along - a0) < Math.abs(along - a1) ? a0 + 0.06 : a1 - 0.06, at = (p, c) => (flat ? [p, c] : [c, p]);
+      if (!o.leaf && !walk) { piece(a0 + 0.045, a1 - 0.045, 0.045, 0.01, HEAD, hex); return; }
+      // While somebody walks here every door stands open, also one the plan shows without its leaf
+      const swung = () => { const p = side => (flat ? [(a0 + a1) / 2, mid + side * 0.5] : [mid + side * 0.5, (a0 + a1) / 2]), into = [1, -1].find(side => bySize.some(q => inRoom(q, ...p(side)))) || 1; return flat ? [a0, mid + into * wide] : [mid + into * wide, a0]; };
+      const [tx, tz] = o.leaf || swung(), along = flat ? tx : tz, out = (flat ? tz : tx) - mid, hinge = Math.abs(along - a0) < Math.abs(along - a1) ? a0 + 0.06 : a1 - 0.06, at = (p, c) => (flat ? [p, c] : [c, p]);
       const far = Math.hypot(along - hinge, out) || 1, k = (wide - 0.1) / far; // as long as the opening, whatever the drawing says
       stone.board(at(hinge, mid), at(hinge + (along - hinge) * k, mid + out * k), 0.045, 0.01, Math.min(HEAD, top), hex);
     });
@@ -762,7 +846,19 @@ const Home = (() => {
       });
     });
     world.add(stone.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })));
+    if (walk) { // a ceiling that lets the sun through, so the rooms stay bright
+      const over = bricks();
+      groundOf(plan, [...walls, ...plan.openings.map(o => o.rect)]).forEach(r => over.block(r, H, H + 0.1, WHITE));
+      if (!over.empty) world.add(Object.assign(over.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, emissive: 0xffffff, emissiveIntensity: 0.12 })), { castShadow: false }));
+    }
     if (!panes.empty) world.add(panes.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, transparent: true, opacity: 0.4, depthWrite: false })));
+  }
+
+  // The room as the plan has it: a design made bigger must not reach through the walls
+  function placeOf(room, state) {
+    const place = { ...state.room, width: cm(room.box[2] - room.box[0]), length: cm(room.box[3] - room.box[1]) };
+    place.notch = cleanNotch(place, room.cut);
+    return place;
   }
 
   function buildRoom({ room, state }, rank) {
@@ -780,15 +876,13 @@ const Home = (() => {
     group.add(floor, tint);
     own.push(plane, floor.material, tint.material);
 
-    // The room as the plan has it: a design made bigger must not reach through the walls
-    const place = { ...state.room, width: cm(shape.width), length: cm(shape.length) };
-    place.notch = cleanNotch(place, room.cut);
+    const place = placeOf(room, state);
     swapIn({ ...state, room: place }, () => state.items.forEach(it => {
       if (FROM_PLAN.test(it.id)) return; // those are in the walls of the home
       const def = itemDef(it), high = def.mount === 'ceiling' || (def.mount === 'wall' && it.y > CUT - 0.25), node = new THREE.Group(), here = fitInside({ ...it }, place);
       if (cutLow && high) return;
       const file = it.t === 'file' ? Assets.get(it.asset) : null;
-      if (it.t !== 'file') node.add(Furniture.build(it.t, it.c));
+      if (it.t !== 'file') node.add(Furniture.model(it));
       else if (file) node.add(file.clone());
       else {
         const g = new THREE.BoxGeometry(0.8, 0.8, 0.8).translate(0, 0.4, 0), m = new THREE.MeshStandardMaterial({ color: 0xc7d2d4 });
@@ -796,10 +890,9 @@ const Home = (() => {
         own.push(g, m);
         node.add(new THREE.Mesh(g, m));
       }
-      if (it.size) { const size = Furniture.ITEMS[it.t].size; node.scale.set(it.size[0] / size[0], it.size[1] / size[2], 1); }
-      if (!def.mount && !def.flat) { const [w, d] = (Furniture.ITEMS[it.t] || def).size; node.add(contactShadow(w, d)); } // the node is scaled already
+      if (!def.mount && !def.flat) { const [w, d] = it.t === 'file' ? def.size : Furniture.sizeOf(it); node.add(contactShadow(w, d)); }
       placeNode(node, here);
-      if (!def.mount) node.position.y = y;
+      if (!def.mount) node.position.y += y; // a thing on a stage stands on it
       group.add(node);
     }));
     world.add(group);
@@ -831,6 +924,7 @@ const Home = (() => {
     Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.5, far: reach * 5 });
     sun.shadow.camera.updateProjectionMatrix();
     renderer.shadowMap.needsUpdate = true;
+    if (walk) walk.blocks = walkSolids();
     point(hot);
     invalidate();
   }
@@ -972,13 +1066,165 @@ const Home = (() => {
     if (id) enter(id);
   }
 
-  function frame() {
+  function frame(sec) {
     if (!shown) return false;
+    if (walk) { if (performance.now() - checked > 2000) { checked = performance.now(); if (isStale()) refresh(); } return walk ? walkOn(sec) : true; }
     if (over) { const id = roomUnder(...over); over = null; if (id !== hot) point(id); }
     const moved = orbit.update();
     placeTag();
     if (performance.now() - checked > 2000) { checked = performance.now(); if (isStale()) refresh(); }
     return moved;
+  }
+
+  // ==========================================================================
+  // WALKING THROUGH THE HOME at eye level, by the rules of walk.js: walkMove stops at
+  // walls, windows and furniture and slides along them. Doorways are gaps in the walls.
+  // ==========================================================================
+  const STEPS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] }, TURNS = { KeyQ: 1, KeyE: -1 };
+  const WALL_GAP = 0.2, AROUND = 3; // how near the eye comes to a wall; metres of ground around the home, half on each side
+  let walk = null; // { at, yaw, pitch, vx, vz, blocks, held, stick, fast, fingers, padFinger, before } while walking
+
+  // walk.js asks sceneState how big the place is: here that is the whole plan
+  const onGrounds = (home, fn) => swapIn({ ...sceneState, roomType: 'custom', room: { ...sceneState.room, width: home.plan.size[0] + AROUND, length: home.plan.size[1] + AROUND, height: home.plan.height, notch: null }, innerWalls: [], items: [] }, fn);
+
+  // What cannot be walked through, measured from the middle of the home
+  function walkSolids({ home, facts } = shown) {
+    const [W, L] = home.plan.size, wall = ([x0, z0, x1, z1]) => ({ x: (x0 + x1 - W) / 2, z: (z0 + z1 - L) / 2, w: x1 - x0, d: z1 - z0, gap: WALL_GAP });
+    const out = [...solidWalls(home.plan), ...home.plan.openings.filter(o => o.type === 'window').map(o => o.rect)].map(wall);
+    facts.rooms.forEach(({ room, state }) => {
+      const [cx, cz] = middle(room.box), place = placeOf(room, state);
+      swapIn({ ...state, room: place }, () => {
+        state.innerWalls.filter(w => !FROM_PLAN.test(w.id)).flatMap(innerWallPieces).forEach(p => out.push({ x: cx + p.x - W / 2, z: cz + p.z - L / 2, w: p.w, d: p.d, gap: WALL_GAP }));
+        state.items.filter(it => layer(it) === 'floor').forEach(it => { const at = fitInside({ ...it }, place), [w, d] = itemDef(it).size; out.push({ x: cx + at.x - W / 2, z: cz + at.z - L / 2, w, d, r: it.r, gap: WALK.body }); });
+      });
+    });
+    return out;
+  }
+  const roomAt = (home, { x, z }) => [...home.plan.rooms].sort((a, b) => a.area - b.area).find(r => inRoom(r, x + home.plan.size[0] / 2, z + home.plan.size[1] / 2)) || null;
+
+  // Just inside the front door, looking in; without one, in the middle of the largest room
+  function walkFrom(home, blocks) {
+    const { plan } = home, [W, L] = plan.size, free = (x, z) => !!roomAt(home, { x, z }) && !blocks.some(o => walkPush(x, z, o));
+    const ways = plan.openings.filter(o => o.type !== 'window').flatMap(({ rect: r }) => {
+      const flat = r[2] - r[0] >= r[3] - r[1], [x, z] = middle(r), far = (flat ? r[3] - r[1] : r[2] - r[0]) / 2, at = (side, d) => ({ x: x - W / 2 + (flat ? 0 : side * (far + d)), z: z - L / 2 + (flat ? side * (far + d) : 0) });
+      const side = [1, -1].find(v => roomAt(home, at(v, 0.3)) && !roomAt(home, at(-v, 0.3)));
+      if (!side) return [];
+      const room = roomAt(home, at(side, 0.3)), wide = flat ? r[2] - r[0] : r[3] - r[1];
+      return [{ ...at(side, 0.7), yaw: flat ? (side > 0 ? Math.PI : 0) : -side * Math.PI / 2, cost: (['living', 'event'].includes(room.type) ? 0 : room.type === 'bath' || OUTDOOR.test(room.name) ? 9 : 4) - Math.min(wide, 3) }];
+    }).sort((a, b) => a.cost - b.cost);
+    const big = [...plan.rooms].sort((a, b) => b.area - a.area)[0], from = ways[0] && ways[0].cost < 6 ? ways[0] : { x: big.at[0] - W / 2, z: big.at[1] - L / 2, yaw: 0 };
+    let spot = null;
+    for (let r = 0; r < Math.hypot(W, L) && !spot; r += 0.2) for (let i = 0, n = Math.max(1, Math.round(r * 20)); i < n && !spot; i++) {
+      const x = from.x + Math.cos(i / n * 2 * Math.PI) * r, z = from.z + Math.sin(i / n * 2 * Math.PI) * r;
+      if (free(x, z)) spot = { x, z };
+    }
+    spot = spot || { x: from.x, z: from.z };
+    // With a wall right in front, look where there is the most to see
+    const walls = blocks.filter(o => o.gap === WALL_GAP), clear = a => { let d = 0; while (d < 8 && !walls.some(o => walkPush(spot.x - Math.sin(a) * d, spot.z - Math.cos(a) * d, o))) d += 0.2; return d; };
+    const yaw = clear(from.yaw) >= 2 ? from.yaw : Array.from({ length: 16 }, (_, i) => i * Math.PI / 8).reduce((best, a) => (clear(a) > clear(best) + 0.1 ? a : best), from.yaw);
+    return { ...spot, yaw };
+  }
+
+  function walkAim() {
+    eye.position.set(walk.at.x, Math.min(WALK.eye, shown.home.plan.height - 0.3), walk.at.z);
+    eye.quaternion.setFromEuler(new THREE.Euler(walk.pitch, walk.yaw, 0, 'YXZ'));
+    const room = roomAt(shown.home, walk.at), name = room ? room.name : 'Outside';
+    if (ui.walkRoom.textContent !== name) ui.walkRoom.textContent = name;
+    invalidate();
+  }
+  function walkLens() {
+    eye.aspect = window.innerWidth / window.innerHeight;
+    eye.fov = eye.aspect < 0.9 ? 78 : 65; // as in walk.js
+    eye.near = 0.05;
+    eye.far = 300;
+    eye.clearViewOffset(); // also updates the lens
+    invalidate();
+  }
+  function walkRest() { if (!walk) return; walk.held.clear(); walk.fingers.clear(); Object.assign(walk, { fast: false, stick: [0, 0], padFinger: null }); ui.knob.style.transform = ''; }
+
+  function startWalk() {
+    if (!shown || walk) return;
+    point(null);
+    walk = { ...{ at: null, yaw: 0, pitch: -0.06, vx: 0, vz: 0, blocks: [], held: new Set(), fingers: new Map(), stick: [0, 0], fast: false, padFinger: null }, before: { low: cutLow, turned, p: eye.position.clone(), t: orbit.target.clone() } };
+    const { x, z, yaw } = walkFrom(shown.home, walkSolids());
+    Object.assign(walk, { at: { x, z }, yaw });
+    orbit.enabled = false;
+    cutLow = false; // whole walls
+    build();
+    ui.box.classList.add('walking');
+    ui.walk.classList.remove('hidden');
+    ui.walkBar.focus({ preventScroll: true });
+    walkLens();
+    walkAim();
+  }
+  function stopWalk() {
+    if (!walk) return;
+    const { before } = walk;
+    walkRest();
+    walk = null;
+    orbit.enabled = true;
+    cutLow = before.low;
+    ui.box.classList.remove('walking');
+    ui.walk.classList.add('hidden');
+    build();
+    look(viewId);
+    if (before.turned) { eye.position.copy(before.p); orbit.target.copy(before.t); orbit.update(); turned = true; markView(null); }
+    ui.walkButton.focus({ preventScroll: true });
+  }
+
+  // The same easing and speeds as in a single room
+  function walkOn(sec) {
+    let [right, ahead] = walk.stick, turn = 0;
+    walk.held.forEach(k => { if (STEPS[k]) { right += STEPS[k][0]; ahead += STEPS[k][1]; } else turn += TURNS[k]; });
+    const size = Math.hypot(right, ahead), speed = (walk.fast ? WALK.fast : WALK.speed) / Math.max(1, size), s = Math.sin(walk.yaw), c = Math.cos(walk.yaw), ease = 1 - Math.exp(-sec * 10);
+    walk.vx += ((right * c - ahead * s) * speed - walk.vx) * ease;
+    walk.vz += ((-right * s - ahead * c) * speed - walk.vz) * ease;
+    if (!size && Math.hypot(walk.vx, walk.vz) < 0.02) walk.vx = walk.vz = 0;
+    if (!walk.vx && !walk.vz && !turn) return false;
+    walk.yaw += turn * WALK.turn * sec;
+    const to = onGrounds(shown.home, () => walkMove(walk.at, walk.vx * sec, walk.vz * sec, walk.blocks)), moved = Math.hypot(to.x - walk.at.x, to.z - walk.at.z) > 1e-5;
+    walk.at = to;
+    if (!moved && !turn) return false;
+    walkAim();
+    return true;
+  }
+
+  function walkKey(e) {
+    const down = e.type === 'keydown';
+    walk.fast = e.shiftKey;
+    if (down && e.key === 'Escape') { e.preventDefault(); stopWalk(); return; }
+    if (!STEPS[e.code] && !TURNS[e.code]) return; // Tab, Enter and Space keep their usual meaning
+    if (!down) { walk.held.delete(e.code); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    walk.held.add(e.code);
+  }
+  function walkStick(e) {
+    const r = ui.pad.getBoundingClientRect(), reach = r.width / 2 - 24, x = (e.clientX - r.left - r.width / 2) / reach, y = (e.clientY - r.top - r.height / 2) / reach, far = Math.max(1, Math.hypot(x, y));
+    ui.knob.style.transform = `translate(${x / far * reach}px, ${y / far * reach}px)`;
+    walk.stick = Math.hypot(x, y) < 0.15 ? [0, 0] : [x / far, -y / far];
+  }
+  function walkDown(e) {
+    if (!walk || e.target.closest('.walk-bar')) return;
+    e.preventDefault();
+    store(() => ui.walk.setPointerCapture(e.pointerId));
+    ui.walk.classList.toggle('touch', e.pointerType === 'touch');
+    if (walk.padFinger === null && ui.pad.contains(e.target)) { walk.padFinger = e.pointerId; walkStick(e); } else walk.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  }
+  function walkDrag(e) {
+    if (!walk) return;
+    if (e.pointerId === walk.padFinger) { walkStick(e); return; }
+    const last = walk.fingers.get(e.pointerId), k = e.pointerType === 'touch' ? 0.005 : 0.003;
+    if (!last) return;
+    walk.yaw += (e.clientX - last[0]) * k;
+    walk.pitch = clamp(walk.pitch + (e.clientY - last[1]) * k, -WALK.maxPitch, WALK.maxPitch);
+    walk.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    walkAim();
+  }
+  function walkUp(e) {
+    if (!walk) return;
+    walk.fingers.delete(e.pointerId);
+    if (e.pointerId === walk.padFinger) { walk.padFinger = null; walk.stick = [0, 0]; ui.knob.style.transform = ''; }
   }
 
   // ==========================================================================
@@ -999,7 +1245,7 @@ const Home = (() => {
   function refresh() {
     if (!shown) return;
     const home = read(shown.home.id);
-    if (!home) { leave(); syncLink(); showGlobalToast('Home closed', 'It was deleted in another tab.'); return; }
+    if (!home) { leave(); syncLink(); showGlobalToast('Home closed', 'It was deleted in another tab or on another device.'); return; }
     shown = load(home);
     build();
     fillPanel();
@@ -1025,6 +1271,7 @@ const Home = (() => {
     hot = null;
     document.body.classList.add('at-home');
     ui.box.classList.remove('hidden');
+    stopWalk();
     fillPanel();
     build();
     look(again ? viewId : 'corner');
@@ -1036,6 +1283,7 @@ const Home = (() => {
   // Back to the ordinary editor, which still has its design
   function leave() {
     if (!shown) return;
+    if (walk) { cutLow = walk.before.low; walkRest(); walk = null; ui.box.classList.remove('walking'); ui.walk.classList.add('hidden'); }
     closeStage();
     document.querySelectorAll('.home-json').forEach(d => d.close());
     shown = null;
@@ -1078,12 +1326,14 @@ const Home = (() => {
   function fillPanel() {
     const { home, facts: { rooms, total } } = shown, had = ui.list.contains(document.activeElement) && document.activeElement.closest('[data-room]').dataset.room;
     if (document.activeElement !== ui.name) ui.name.value = home.name;
-    ui.facts.replaceChildren(...[['Size', sizeText(...home.plan.size)], ['Total area', showArea(total.area)], ['Rooms', rooms.length], ['Seats', total.seats], ['Items', total.items], ['Total cost', formatPrice(total.usd, total.currency)]]
+    ui.facts.replaceChildren(...[['Size', sizeText(...home.plan.size)], ['Total area', showArea(total.area)], ['Rooms', rooms.length], ...(home.plan.venue ? [['Guests', home.plan.venue.guests]] : []), ['Seats', total.seats], ['Items', total.items], ['Total cost', formatPrice(total.usd, total.currency)]]
       .flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: String(v) })]));
+    const { venue, slanted } = home.plan, few = venue && total.seats < venue.guests;
+    ui.notes.replaceChildren(...[few && `There are seats for ${total.seats} of ${venue.guests} guests.`, slanted && (slanted.length === 1 ? '1 slanted wall of the plan is not built here.' : `${slanted.length} slanted walls of the plan are not built here.`)].filter(Boolean).map(text => el('p', { className: 'note over', text })));
     ui.list.replaceChildren(...rooms.map(r => {
       const { id, name } = r.room;
       let says = (news.id === home.id && news.notes.get(id)) || [];
-      if (r.gone) says = [...says, ...(home.rooms[id] && Account.has(home.rooms[id]) ? ['It is in your account. Open it from “Your designs”.'] : [])];
+      if (r.gone) says = [...says, ...(home.rooms[id] && Account.has(home.rooms[id]) ? ['It is in your account and comes with the next update.'] : [])];
       const note = r.resized ? `Its size was changed. In the plan it is ${sizeText(...r.planned)}.` : r.reshaped ? 'Its shape was changed. This picture shows the plan.' : '';
       return el('div', { className: 'home-room', 'data-room': id, on: { pointerenter: () => point(id), pointerleave: () => point(null), focusin: () => point(id), focusout: () => point(null) } },
         el('div', { className: 'home-room-main' }, el('strong', { text: name, 'data-no-translate': '' }),
@@ -1135,12 +1385,13 @@ const Home = (() => {
     if (here) here.addEventListener('click', leave);
     document.querySelectorAll('#design-list [data-design]').forEach(row => row.classList.toggle('hidden', linked.has(row.dataset.design)));
     if (!homes.length) return;
-    before.before(el('section', { className: 'custom-section', id: 'home-list' }, el('h4', { className: 'section-title', text: 'Your homes' }), el('div', { className: 'item-list' }, ...homes.map(h => {
+    before.before(el('section', { className: 'custom-section', id: 'home-list' }, el('h4', { className: 'section-title', text: 'Your homes and venues' }), el('div', { className: 'item-list' }, ...homes.map(h => {
       const mine = !!shown && shown.home.id === h.id, go = () => { $('designs-modal').close(); if (!mine) open(h.id); };
       return el('div', { className: `item-row${mine ? ' active' : ''}`, 'data-home': h.id },
         el('button', { className: 'item-row-main', type: 'button', on: { click: go } }, el('span', { text: h.name, 'data-no-translate': '' }), el('span', { className: 'note', text: `${many(h.plan.rooms.length, 'room', 'rooms')}, ${mine ? 'open now' : sizeText(...h.plan.size)}` })),
         el('button', { className: 'btn-close', type: 'button', title: 'Delete', 'aria-label': `Delete ${h.name}`, on: { click: () => { if (remove(h.id)) openRoomChooser(); } } }, icon('trash')));
-    })), el('p', { className: 'note', text: 'Homes are only on this device, also when you are signed in.' })));
+    }))));
+    Account.decorate(); // says of each home whether it is in the account
   }
 
   Hooks.setup.push(() => {
@@ -1149,26 +1400,32 @@ const Home = (() => {
     const views = el('div', { className: 'home-views', role: 'group', 'aria-label': 'Camera' }, ...[['corner', 'Corner'], ['above', 'From above'], ['plan', 'Floor plan']].map(([id, label]) => chip(label, 'data-view', id, () => look(id))));
     const cuts = el('div', { className: 'home-views', role: 'group', 'aria-label': 'Walls' }, chip('Cut walls', 'data-cut', 'low', () => setCut(true)), chip('Whole walls', 'data-cut', 'full', () => setCut(false)));
     const name = el('input', { className: 'design-name', maxLength: 40, spellcheck: false, 'aria-label': 'Home name', on: { change: () => { name.value = rename(shown.home.id, name.value) || shown.home.name; refresh(); }, keydown: e => { if (e.key === 'Enter') name.blur(); } } });
-    const facts = el('dl', { className: 'scene-facts' }), rows = el('div', { className: 'home-rooms' });
+    const facts = el('dl', { className: 'scene-facts' }), notes = el('div', { className: 'home-notes' }), rows = el('div', { className: 'home-rooms' });
     const fold = el('button', { className: 'btn-close home-fold', type: 'button', 'aria-expanded': 'true', 'aria-label': 'Show or hide the list', on: { click: () => { const shut = panel.classList.toggle('shut'); fold.setAttribute('aria-expanded', String(!shut)); if (turned) aimLens(); else look(viewId); invalidate(); } } }, icon('chevron'));
     const panel = el('section', { className: 'home-panel panel', 'aria-label': 'Home', tabIndex: -1 },
       el('div', { className: 'home-head' }, el('button', { className: 'btn btn-quiet btn-icon', type: 'button', title: 'Your designs and new rooms', 'aria-label': 'Your designs and new rooms', on: { click: openRoomChooser } }, icon('room')), name, fold),
-      el('div', { className: 'home-body' }, facts, el('h4', { className: 'section-title', text: 'Rooms' }), rows,
+      el('div', { className: 'home-body' }, facts, notes, el('h4', { className: 'section-title', text: 'Rooms' }), rows,
         el('div', { className: 'home-actions' }, action('sliders', 'Correct the plan', () => PlanScreen.edit(plain(shown.home))), action('image', 'Photo', savePhoto), action('code', 'See the data (JSON)', seeData), action('trash', 'Delete home', () => remove(shown.home.id), 'btn-quiet danger'))));
     const layer = el('div', { className: 'home-layer', role: 'img', 'aria-label': 'The home in 3D. Open a room from the list, or press on it here.', on: { pointerdown: onDown, pointerleave: () => { over = null; if (hot && !panel.contains(document.activeElement)) point(null); }, contextmenu: e => e.preventDefault() } });
-    const tag = el('div', { className: 'home-tag hidden', 'data-no-translate': '', 'aria-hidden': 'true' }), bar = el('div', { className: 'home-bar panel' }, views, cuts);
+    const tag = el('div', { className: 'home-tag hidden', 'data-no-translate': '', 'aria-hidden': 'true' }), walkButton = action('walk', 'Walk inside', startWalk), bar = el('div', { className: 'home-bar panel' }, views, cuts, walkButton);
+    const knob = el('span', { className: 'walk-knob' }), pad = el('div', { className: 'walk-pad', 'aria-hidden': 'true' }, knob), walkRoom = el('strong', { className: 'home-walk-room', role: 'status', 'data-no-translate': '' });
+    const walkBar = el('div', { className: 'walk-bar panel', role: 'region', 'aria-label': 'Walking inside', tabIndex: -1 }, walkRoom,
+      el('span', { className: 'walk-hint-keys', text: 'W A S D or arrows to walk, Shift to go faster. Drag, or Q and E, to look around.' }), el('span', { className: 'walk-hint-touch', text: 'Use the pad to walk. Drag to look around.' }),
+      el('button', { className: 'btn btn-primary', type: 'button', title: 'Exit (Esc)', text: 'Exit', on: { click: stopWalk } }));
+    const walkLayer = el('div', { className: 'walk-ui home-walk hidden', on: { pointerdown: walkDown, pointermove: walkDrag, pointerup: walkUp, pointercancel: walkUp, lostpointercapture: walkUp, contextmenu: e => e.preventDefault() } }, pad, walkBar);
     // What is typed here must not reach the shortcuts of the room editor
-    const box = el('div', { className: 'home-ui hidden', on: { keydown: e => e.stopPropagation() } }, layer, tag, bar, panel);
-    ui = { box, layer, tag, bar, views, panel, name, facts, list: rows };
+    const box = el('div', { className: 'home-ui hidden', on: { keydown: e => e.stopPropagation() } }, layer, tag, bar, panel, walkLayer);
+    ui = { box, layer, tag, bar, views, panel, name, facts, notes, list: rows, walk: walkLayer, walkBar, walkRoom, walkButton, pad, knob };
     document.body.append(box);
     back = el('button', { className: 'btn btn-outline home-back hidden', type: 'button', on: { click: goBack } }, icon('home'), el('span', { 'data-no-translate': '' }));
     ($('mount-home') || $('btn-designs')).after(back);
     setCut(true);
 
     ['pointermove', 'pointerup', 'pointercancel'].forEach(type => window.addEventListener(type, type === 'pointermove' ? onMove : onUp));
-    window.addEventListener('blur', () => { press = null; fingers.clear(); });
-    ['keydown', 'keyup'].forEach(type => window.addEventListener(type, e => { if (shown && !(e.target.closest && e.target.closest('.home-ui, dialog'))) e.stopImmediatePropagation(); }, true));
-    window.addEventListener('resize', () => { if (shown) { if (turned) aimLens(); else look(viewId); } });
+    window.addEventListener('blur', () => { press = null; fingers.clear(); walkRest(); });
+    document.addEventListener('visibilitychange', walkRest);
+    ['keydown', 'keyup'].forEach(type => window.addEventListener(type, e => { if (walk) { walkKey(e); e.stopImmediatePropagation(); } else if (shown && !(e.target.closest && e.target.closest('.home-ui, dialog'))) e.stopImmediatePropagation(); }, true));
+    window.addEventListener('resize', () => { if (walk) walkLens(); else if (shown) { if (turned) aimLens(); else look(viewId); } });
     window.addEventListener('storage', e => {
       if (shown) { if (isStale()) refresh(); } else if (!e.key || e.key.startsWith(KEY)) syncLink();
     });
@@ -1185,7 +1442,7 @@ const Home = (() => {
   Hooks.frame.push(frame);
 
   return {
-    create, replan, open, list, remove, exit: leave, view: () => (shown ? { scene: stage, camera: eye } : null), back: goBack, link, forget,
-    read, rename, remake, cleanHome, cleanPlan, roomState, partsOf, facts, dataOf // for the tests
+    create, replan, open, list, remove, freeName, exit: leave, view: () => (shown ? { scene: stage, camera: eye } : null), back: goBack, link, forget,
+    read, rename, remake, cleanHome, roomState, partsOf, facts, dataOf, cleanPlan, walkSolids, walkFrom, onGrounds, roomAt, walk: startWalk // for the tests
   };
 })();

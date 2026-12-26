@@ -9,7 +9,7 @@
 // size or length is dropped.
 // ============================================================================
 const PlanWords = (() => {
-  const CDN = 'https://cdn.jsdelivr.net/npm/', LIMIT = 40000;
+  const CDN = 'https://cdn.jsdelivr.net/npm/', LIMIT = 40000, LOAD_LIMIT = 60000;
   const CODE = [`${CDN}tesseract.js@6.0.1/dist/tesseract.min.js`, 'sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED'];
   // The worker is started from checked copies: first the core, then the program that uses it
   const PARTS = [
@@ -38,26 +38,45 @@ const PlanWords = (() => {
 
   // Digits that were taken for letters. Only for text that is a size already by its shape.
   const digits = s => s.replace(/g$/, '0').replace(/[OoQD]/g, '0').replace(/[Il|!]/g, '1').replace(/[Zz]/g, '2').replace(/[Ss$]/g, '5').replace(/[B&]/g, '8').replace(/[Gb]/g, '6');
-  // What a line says: { s, kind: 'size' | 'length' | 'name' } or null for rubbish. sure: 0 to 100 from the reading program
+  // One side of a size in feet: [feet, inches], or null. weak: a mark must have got lost, so it is worth less
+  function feet(text) {
+    const s = text.trim().replace(/[OoQD]/g, '0').replace(/[Il|!]/g, '1'), ok = (f, i, weak) => (f > 1 && f <= 60 && i < 12 ? { f, i, weak, mark: /['"]/.test(s), dash: /\d ?- ?\d/.test(s) } : null);
+    const m = /^(\d{1,2}) ?['"-]? ?-? ?(?:(\d{1,2}) ?['"]{0,2})?$/.exec(s);
+    if (m && (m[2] === undefined || /^\d{1,2} ?['" -]/.test(s))) { const r = ok(+m[1], +(m[2] || 0), false); if (r) return r; }
+    const n = /^(\d{2,4}) ?['"]{0,2}$/.exec(s), d = n && n[1]; // 7'6" read as 76", 17'6" as 176"
+    return d && !(d.length > 3 && +d.slice(2) < 10) ? ok(+d.slice(0, d.length === 2 ? 1 : 2), +d.slice(d.length === 2 ? 1 : 2), true) : null;
+  }
+  // What a line says: { s, kind: 'size' | 'length' | 'name' } or null for rubbish. sure: 0 to 100 from the reading program.
+  // loose: a size without any mark, which counts only when the rest of the plan is in feet or a name stands beside it
   function fix(raw, sure = 100) {
-    const s = String(raw == null ? '' : raw).slice(0, 80).replace(/[’‘`´]/g, "'").replace(/[“”″]|''/g, '"').replace(/[—–_~]/g, '-').replace(/\s+/g, ' ').trim(), N = "[\\dOoQDIl|!ZzSs$B&Gb]";
+    const s = String(raw == null ? '' : raw).slice(0, 80).replace(/[’‘`´′°ʹ]/g, "'").replace(/[“”″]|''/g, '"').replace(/[—–_~]/g, '-').replace(/(\d ?['"]?m?m?) ?(?:in ?to|by) ?(?=\d)/i, '$1 X ').replace(/\s+/g, ' ').trim(), N = "[\\dOoQDIl|!ZzSs$B&Gb]";
     let m = new RegExp(`^\\W*(${N}{3,5}) ?(?:mm)? ?[xX×*%K] ?(${N}{3,5}?g?)(?: ?mm)?\\W*$`).exec(s);
     if (m && (m[1] + m[2]).replace(/\D/g, '').length >= (m[1] + m[2]).length / 2) {
       const [a, b] = [m[1], m[2]].map(digits); // a last g is a 0 with something under it
       return [a, b].every(v => +v >= 500 && +v <= 20000) ? { s: `${a} X ${b}`, kind: 'size' } : null; // a digit too many or too few would only confuse
     }
-    // 13'-0" loses its small marks first; the dash is enough when some mark is left
-    const foot = "(\\d{1,2}) ?(?:['\"] ?-?|-) ?(?:(\\d{1,2}) ?[\"']?)?", f = new RegExp(`^\\W*${foot} ?[xX×*] ?${foot}\\W*$`).exec(s);
-    if (f && /['"]/.test(s)) return +(f[2] || 0) < 12 && +(f[4] || 0) < 12 && +f[1] > 1 && +f[3] > 1 ? { s: `${+f[1]}'-${+(f[2] || 0)}" X ${+f[3]}'-${+(f[4] || 0)}"`, kind: 'size' } : null;
-    m = /^\W*(\d{1,2}[.,]\d{1,2}) ?m? ?[xX×*] ?(\d{1,2}[.,]\d{1,2}) ?m?\W*$/.exec(s);
-    if (m) return { s: `${m[1].replace(',', '.')} m X ${m[2].replace(',', '.')} m`, kind: 'size' };
+    // Metres and bare numbers with a point: 17.6 can be 17 feet 6 inches, which the plan reader decides
+    m = /^\W*(\d{1,2}(?:[.,]\d{1,2})?) ?(m?) ?[xX×*] ?(\d{1,2}(?:[.,]\d{1,2})?) ?(m?)\W*$/.exec(s);
+    if (m && (m[2] || m[4] || /[.,]\d/.test(m[1] + m[3]))) { const u = m[2] || m[4] ? ' m' : ''; return { s: `${m[1].replace(',', '.')}${u} X ${m[3].replace(',', '.')}${u}`, kind: 'size' }; }
+    // Feet and inches lose their small marks first
+    m = /^[^\dOIl|]*([\dOoQDIl|!'" -]+?) ?[xX×*] ?([\dOoQDIl|!'" -]+?)[^\d'"]*$/.exec(s);
+    if (m && /\d/.test(m[1]) && /\d/.test(m[2])) {
+      const p = feet(m[1]), q = feet(m[2]);
+      if (!p || !q) return null;
+      const marked = p.mark || q.mark || (p.dash && q.dash);
+      if (!marked && (p.weak || q.weak)) return null;
+      const say = v => (marked || v.i ? `${v.f}'-${v.i}"` : `${v.f}`);
+      return { s: `${say(p)} X ${say(q)}`, kind: 'size', ...(p.weak || q.weak ? { weak: true } : {}), ...(marked ? {} : { loose: true }) };
+    }
     if (/^\d{4,5}$|^\d{1,2}'(?:-?\d{1,2}"?)?$/.test(s) && sure >= 60) return { s, kind: 'length' };
     // Names: every word must be one that rooms have, or be read very clearly
-    const parts = s.toUpperCase().replace(/[^A-Z0-9.|\/&' -]/g, ' ').split(/[\s/&-]+/).filter(p => /[A-Z0-9]/.test(p)), known = parts.map(p => (/^\d$/.test(p) ? p : roomWord(p)));
+    const parts = s.toUpperCase().replace(/[^A-Z0-9.|\/&' -]/g, ' ').split(/[\s/&-]+/).filter(p => /[A-Z0-9]/.test(p));
+    for (let i = 0; i < parts.length - 1; i++) if (parts[i].length + parts[i + 1].length > 4 && !roomWord(parts[i]) && !roomWord(parts[i + 1]) && roomWord(parts[i] + parts[i + 1])) parts.splice(i, 2, parts[i] + parts[i + 1]); // K TCHEN
+    const known = parts.map(p => (/^\d$/.test(p) ? p : roomWord(p)));
     if (sure < 60 && known.some((w, i) => w !== parts[i].replace(/\W/g, ''))) return null; // half guessed by the program, half by us: too little
     const hits = known.filter(w => w && !/^\d$/.test(w)), lost = parts.filter((p, i) => !known[i]);
-    if (hits.length && lost.every(p => p.length < 3 || hits.join('').length > p.length)) return { s: known.filter(Boolean).join(' ').replace(/^BED( \d)?$/, 'BEDROOM$1'), kind: 'name' };
-    return sure >= 88 && /^[A-Z][A-Z. ]{3,30}$/i.test(s) && parts.some(p => p.length > 3) ? { s: s.toUpperCase(), kind: 'name' } : null;
+    if (hits.length && lost.every(p => p.length < 3 || hits.join('').length > p.length)) return { s: known.filter(Boolean).join(' ').replace(/^BED( \d)?$/, 'BEDROOM$1').replace(/^BED ?ROOM$/, w => (/^M[. ]/.test(s.toUpperCase()) ? 'MASTER BEDROOM' : w)), kind: 'name' };
+    return sure >= 88 && /^[A-Z][A-Z. ]{3,30}$/i.test(s) && parts.some(p => p.length > 3) ? { s: s.toUpperCase(), kind: 'name', odd: true } : null; // odd: a word that is not known
   }
 
   // ------------------------------------------------------------------- lines
@@ -81,7 +100,7 @@ const PlanWords = (() => {
   // Letters of one height side by side. up: the same for text written up the page
   function linesOf(list, side, up) {
     const most = Math.max(24, side * 0.035), turned = b => (up ? { b, a0: -b.y1, a1: -b.y0, c0: b.x0, c1: b.x1 } : { b, a0: b.x0, a1: b.x1, c0: b.y0, c1: b.y1 });
-    const all = list.filter(b => b.n > 5).map(turned), high = o => o.c1 - o.c0, wide = o => o.a1 - o.a0;
+    const small = list.filter(b => b.n > 2).map(turned), all = small.filter(o => o.b.n > 5), high = o => o.c1 - o.c0, wide = o => o.a1 - o.a0;
     const letters = all.filter(o => high(o) >= 8 && high(o) <= most && wide(o) <= high(o) * 3.2 && o.b.n > high(o) * 1.2 && o.b.n < wide(o) * high(o) * 0.92 + 8).sort((p, q) => p.a0 - q.a0), lines = [];
     letters.forEach(o => {
       let best = null;
@@ -94,8 +113,11 @@ const PlanWords = (() => {
     });
     return lines.filter(l => l.length > (up ? 2 : 1)).map(l => {
       const H = l.map(high).sort((a, b) => a - b)[l.length >> 1], c0 = Math.min(...l.map(o => o.c0)), c1 = Math.max(...l.map(o => o.c1)), a0 = l[0].a0, a1 = Math.max(...l.map(o => o.a1));
-      const marks = all.filter(o => !l.includes(o) && high(o) <= H * 0.72 && wide(o) < H && o.a0 > a0 - H * 0.6 && o.a1 < a1 + H * 0.6 && o.c0 >= c0 - 2 && o.c1 <= c1 + 2); // points, inch marks, dashes
-      return { up, H, n: l.length, ids: new Set([...l, ...marks].map(o => o.b.id)), box: up ? [c0, -a1, c1, -a0] : [a0, c0, a1, c1] };
+      const marks = small.filter(o => !l.includes(o) && high(o) <= H * 0.72 && wide(o) < H && o.a0 > a0 - H * 0.6 && o.a1 < a1 + H * 0.8 && o.c0 >= c0 - 2 && o.c1 <= c1 + 2); // points, inch marks, dashes
+      // Foot and inch marks are small and high up. Their places are sure where the reading program is not: DD'D"D is 17'6"x
+      const ticks = marks.filter(o => o.b.n > 3 && high(o) >= H * 0.15 && o.c1 < c0 + H * 0.62 && o.c0 < c0 + H * 0.25 && wide(o) < H * 0.5), form = [...l.map(o => ({ o, k: 'D' })), ...ticks.map(o => ({ o, k: wide(o) > H * 0.27 ? '"' : "'" }))].sort((p, q) => p.o.a0 - q.o.a0).map(p => p.k).join('').replace(/''/g, '"');
+      const last = Math.max(a1, ...ticks.map(o => o.a1)); // the mark at the end belongs to the line
+      return { up, H, n: l.length, form, ids: new Set([...l, ...marks].map(o => o.b.id)), box: up ? [c0, -last, c1, -a0] : [a0, c0, last, c1] };
     });
   }
 
@@ -147,6 +169,14 @@ const PlanWords = (() => {
     return out;
   }
 
+  // The letters as read, the marks as seen: 176" x 11 with DD'D"DDD' is 17'6"x11'
+  function join(raw, form) {
+    const letters = String(raw || '').replace(/[^\dA-Za-z×|!$&]/g, '');
+    if (!/['"]/.test(form || '') || letters.length !== form.replace(/['"]/g, '').length || /[.,]\d/.test(raw) || !/^[\dOoQDIl|!]+[xX×][\dOoQDIl|!]+$/.test(letters)) return null;
+    let i = 0;
+    return form.replace(/D/g, () => letters[i++]);
+  }
+
   let parts = null, end = null; // fetched once; end() stops the reading that is going on
   function load() {
     const piece = ([url, integrity]) => fetch(url, { integrity }).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`not found: ${url}`))));
@@ -164,7 +194,8 @@ const PlanWords = (() => {
     if (signal && signal.aborted) return [];
     const out = [], tell = (stage, done) => { if (progress) progress({ stage, done }); }; // stage: 'load' or 'read'; done: 0 to 1
     let worker = null, over = false;
-    const ended = new Promise(ok => { end = () => { over = true; ok(null); }; }), mine = end, timer = setTimeout(mine, LIMIT);
+    const ended = new Promise(ok => { end = () => { over = true; ok(null); }; }), mine = end;
+    let late = false, timer = setTimeout(() => { late = true; mine(); }, LOAD_LIMIT);
     if (signal) signal.addEventListener('abort', mine);
     try {
       const { width: w, height: h } = canvas, dots = canvas.getContext('2d').getImageData(0, 0, w, h).data, grey = new Uint8Array(w * h);
@@ -172,31 +203,43 @@ const PlanWords = (() => {
       const levels = levelsOf(grey), pic = { grey, w, h, dark: levels.dark * 0.6, light: levels.light }, todo = places(levels.flatMap(v => look(grey, w, h, v)));
       if (!todo.length) return [];
       tell('load', 0);
+      const gaveUp = () => { if (late) throw new Error('the reading program did not load in time'); return []; }; // not the same as a picture without words
       const code = await Promise.race([load(), ended]);
-      if (over) return [];
+      if (over) return gaveUp();
       const making = window.Tesseract.createWorker('eng', 1, { workerPath: code, langPath: LETTERS[0], workerBlobURL: false, cacheMethod: 'none', errorHandler: () => {} });
       making.then(k => { if (over) k.terminate(); }, () => {});
       worker = await Promise.race([making, ended]);
-      if (over) return [];
+      if (over) return gaveUp();
       await Promise.race([worker.setParameters({ tessedit_pageseg_mode: '7', user_defined_dpi: '150' }), ended]); // 7: one line
-      const one = async c => { const r = await Promise.race([worker.recognize(c), ended]); const t = r && fix(r.data.text, r.data.confidence); return t && { ...t, sure: r.data.confidence, raw: r.data.text.trim() }; };
-      for (let i = 0; i < todo.length && !over; i++) {
-        const p = todo[i], got = [], shape = p.lines.some(l => l.n > 3);
-        tell('read', i / todo.length);
-        const tries = levels.flatMap(v => { const of = p.lines.filter(l => l.level === v); return of.length ? [{ level: v, at: of[0].at, ids: new Set(of.flatMap(l => [...l.ids])) }] : []; });
+      const one = async (c, form) => {
+        const r = await Promise.race([worker.recognize(c), ended]), marked = r && fix(join(r.data.text, form), r.data.confidence), t = marked || r && fix(r.data.text, r.data.confidence);
+        const sure = r && (marked ? Math.max(82, r.data.confidence) : r.data.confidence * (t && t.weak ? 0.4 : t && t.loose ? 0.6 : 1));
+        return t && (t.kind !== 'size' || sure >= 30) ? { ...t, sure, raw: r.data.text.trim() } : null;
+      };
+      clearTimeout(timer); timer = setTimeout(mine, LIMIT); // a slow line must not take the time for reading
+      // Every line once, then again those that are not clear yet: on a slow computer, or when it is stopped, something is known of all of them
+      const jobs = todo.map(p => {
+        const shape = p.lines.some(l => l.n > 3), tries = levels.flatMap(v => { const of = p.lines.filter(l => l.level === v); return of.length ? [{ level: v, at: of[0].at, form: of.length === 1 ? of[0].form : '', ids: new Set(of.flatMap(l => [...l.ids])) }] : []; });
         // Then stretched, and last with what stands around it: a letter may hang on something dark
-        for (const t0 of [...tries, { ...tries[0], wide: 1.3 }, { top: Math.max(levels[0], Math.min(...tries.map(t => t.level))) * 1.25 }, { top: levels[1] }]) {
-          if (!t0.level && !got.length && !shape) break; // not worth it
-          if (!t0.level && got.length > 1) break;
-          const t = await one(copy(pic, p, t0));
+        return { p, shape, got: [], tries: [...tries, { ...tries[0], wide: 1.3 }, { top: Math.max(levels[0], Math.min(...tries.map(t => t.level))) * 1.25 }, { top: levels[1] }] };
+      });
+      let open = jobs;
+      while (open.length && !over) {
+        for (const j of open) {
+          const t0 = j.tries.shift();
+          if (!t0 || (!t0.level && ((!j.got.length && !j.shape) || j.got.length > 1))) { j.done = true; continue; } // not worth it, or clear enough
+          const t = await one(copy(pic, j.p, t0), t0.form);
           if (over) break;
-          if (t) got.push(t);
-          if (t && t.sure >= 80 && good(t) && (t.kind === 'name' || got.filter(o => o.s === t.s).length > 1)) break; // a number must be read twice
+          if (t) j.got.push(t);
+          j.done = !!t && t.sure >= 80 && ((!t.odd && j.got.filter(o => o.s === t.s).length > 1) || (t.kind === 'name' && good(t))); // a number must be read twice
+          tell('read', jobs.filter(o => o.done).length / jobs.length);
         }
-        const best = choose(got);
-        const t = best && { s: best.s, x: (p.box[0] + p.box[2]) / 2, y: (p.box[1] + p.box[3]) / 2, w: p.box[2] - p.box[0], h: p.box[3] - p.box[1], ...best, up: p.up, H: p.H };
-        if (t && !out.some(o => Math.abs(o.x - t.x) < (o.w + t.w) * 0.3 && Math.abs(o.y - t.y) < (o.h + t.h) * 0.3)) out.push(t); // the same words found twice
+        open = open.filter(j => !j.done);
       }
+      jobs.forEach(({ p, got }) => {
+        const best = choose(got), t = best && { s: best.s, x: (p.box[0] + p.box[2]) / 2, y: (p.box[1] + p.box[3]) / 2, w: p.box[2] - p.box[0], h: p.box[3] - p.box[1], ...best, up: p.up, H: p.H };
+        if (t && !out.some(o => Math.abs(o.x - t.x) < (o.w + t.w) * 0.3 && Math.abs(o.y - t.y) < (o.h + t.h) * 0.3)) out.push(t); // the same words found twice
+      });
       tell('read', 1);
       return proven(out);
     } finally {
@@ -219,9 +262,12 @@ const PlanWords = (() => {
   // Two letters, or a word read badly, may be a chair. It counts only with a size beside it, as rooms are lettered.
   function proven(list) {
     const across = t => (t.up ? [t.y, t.x] : [t.x, t.y]), by = (t, o) => { const [a, c] = across(t), [b, d] = across(o); return t.up === o.up && Math.abs(a - b) < o.H * 3 && Math.abs(c - d) < o.H * 2.6; };
+    // 7 X 4 in a plan with 12' X 10' is 7' X 4'
+    const inFeet = list.some(t => t.kind !== 'name' && !t.loose && /'/.test(t.s)), said = t => ({ ...t, s: t.loose && inFeet ? t.s.replace(/^(\d+) X (\d+)$/, "$1'-0\" X $2'-0\"") : t.s });
+    list = list.filter(t => !t.loose || inFeet || list.some(o => o.kind === 'name' && by(t, o))).map(said);
     return list.filter(t => t.kind !== 'name' || (t.sure >= 75 && t.s.length > 2) || list.some(o => o.kind === 'size' && by(t, o))).map(({ s, x, y, w, h }) => ({ s, x, y, w, h }));
   }
 
-  return { read, stop, fix, look, places, choose, proven };
+  return { read, stop, fix, join, look, places, choose, proven };
 })();
 if (typeof module !== 'undefined') module.exports = PlanWords;

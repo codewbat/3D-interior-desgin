@@ -20,12 +20,12 @@ const ctx = vm.createContext({
   THREE: anything, document: new Proxy({}, { get: (t, k) => (k === 'dispatchEvent' ? e => heard.push(e) : anything) }), window: anything, navigator: anything, localStorage: local, sessionStorage: new FakeStorage(), indexedDB: anything, location: anything, console, setTimeout, clearTimeout, performance,
   addEventListener() {}, fetch: () => new Promise(() => {}), CustomEvent: class { constructor(type, more) { this.type = type; this.detail = more && more.detail; } }, confirm: t => { answers.push(t); return true; }
 });
-['models', 'furniture', 'rooms', 'budget', 'app', 'commands', 'studio', 'walk', 'shape', 'facts', 'rates', 'materials', 'home'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, `${f}.js`), 'utf8'), ctx, { filename: `${f}.js` }));
+['models', 'furniture', 'furniture-seating', 'furniture-beds', 'furniture-tables', 'furniture-openings', 'furniture-events', 'rooms', 'budget', 'app', 'commands', 'studio', 'walk', 'shape', 'facts', 'rates', 'materials', 'home'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, `${f}.js`), 'utf8'), ctx, { filename: `${f}.js` }));
 const run = code => vm.runInContext(code, ctx), plain = v => JSON.parse(JSON.stringify(v)), Home = run('Home');
 // Nothing is drawn here: opening a design or a home only notes what would be shown
 ctx.nothing = anything;
 run(`scene = renderer = nothing; dirLight = nothing; camera = { position: { x: 3, y: 4, z: 5 } }; controls = { target: { x: 0, y: 0, z: 0 } }; const toasts = []; showGlobalToast = t => toasts.push(t); setSaveStatus = () => {}; refreshScene = () => {};
-  const Account = { deleteNote: () => '', has: () => inAccount }; let inAccount = null; designDocument = () => ({ version: 1, id: designId, name: designName, updated: 1, state: sceneState, home: designHome || undefined });
+  const Account = { deleteNote: () => '', deletesHome: () => false, decorate: () => {}, has: () => inAccount }; let inAccount = null; designDocument = () => ({ version: 1, id: designId, name: designName, updated: 1, state: sceneState, home: designHome || undefined });
   Hooks.setup[Hooks.setup.length - 1]();`);
 const toasts = run('toasts');
 
@@ -262,7 +262,7 @@ test('deleting asks, removes the home and its rooms, and announces each', () => 
   const home = make();
   local.setItem('studio:design:other1', '{}');
   assert.strictEqual(Home.remove(home.id), true);
-  assert.deepStrictEqual(keys().filter(k => k !== 'studio:home-open'), ['studio:design:other1']); assert.strictEqual(heard.filter(e => e.type === 'studio:deleted').length, 8); assert.match(answers[0], /Suraj flat.*cannot be undone/);
+  assert.deepStrictEqual(keys().filter(k => k !== 'studio:home-open'), ['studio:design:other1']); assert.strictEqual(heard.filter(e => e.type === 'studio:deleted').length, 8); assert.deepStrictEqual(plain(heard.filter(e => e.type === 'studio:home-deleted').map(e => e.detail)), [{ id: home.id }]); assert.match(answers[0], /Suraj flat.*cannot be undone/);
   assert.strictEqual(Home.remove(home.id), false);
 });
 
@@ -343,11 +343,43 @@ test('a missing room design is never replaced unasked', () => {
   assert.strictEqual(Home.remake(home.id, 'living'), true); const now = Home.read(home.id); assert.notStrictEqual(now.rooms.living, id); assert.deepStrictEqual(docsOf(now)[4].home, { id: home.id, room: 'living' });
   assert.strictEqual(Home.remake(home.id, 'living'), false);
 });
-test('signing out takes the homes along, except one that was never in the account', () => {
-  const home = make(), raw = JSON.parse(local.getItem(`studio:home:${home.id}`)), only = { ...raw, id: 'onlyhere', rooms: { bedone: 'local1' } };
-  local.setItem('studio:home:onlyhere', JSON.stringify(only)); local.setItem('studio:design:local1', '{}'); local.setItem('studio:home:broken', '{');
-  Home.open(home.id); Home.forget(Object.values(home.rooms));
-  assert.strictEqual(Home.view(), null); assert.deepStrictEqual(keys().filter(k => k.startsWith('studio:home')), ['studio:home:onlyhere']); assert.strictEqual(ctx.sessionStorage.getItem('studio:home-open'), null);
+test('signing out closes the home and forgets that it was open; account.js takes the data away', () => {
+  const home = make(); Home.open(home.id); Home.forget();
+  assert.strictEqual(Home.view(), null); assert.strictEqual(ctx.sessionStorage.getItem('studio:home-open'), null); assert.strictEqual(local.getItem('studio:home-open'), null); assert.ok(Home.read(home.id));
+});
+test('a second home from the same file gets a name of its own', () => {
+  make(); assert.strictEqual(Home.freeName('Pmay'), 'Pmay');
+  Home.create({ name: 'Pmay', plan: FLAT, furnish: false }); assert.strictEqual(Home.freeName('Pmay'), 'Pmay 2'); assert.strictEqual(Home.freeName(' PMAY '), 'PMAY 2');
+  Home.create({ name: 'Pmay 2', plan: FLAT, furnish: false }); assert.strictEqual(Home.freeName('Pmay'), 'Pmay 3');
+  const long = 'x'.repeat(40); Home.create({ name: long, plan: FLAT, furnish: false }); const next = Home.freeName(long); assert.ok(next.length <= 40 && next !== long && next.endsWith(' 2'), next);
+});
+
+// ---- walking through the whole home
+// Tries to reach a room on foot, step by step, from where the walk starts
+function reach(home, blocks, from) {
+  const s = 0.15, seen = new Set(), names = new Set(), todo = [[from.x, from.z]];
+  while (todo.length) {
+    const [x, z] = todo.pop(), k = `${Math.round(x / s)},${Math.round(z / s)}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const r = Home.roomAt(home, { x, z }); if (r) names.add(r.name);
+    [[s, 0], [-s, 0], [0, s], [0, -s]].forEach(([dx, dz]) => { const to = Home.onGrounds(home, () => run('walkMove')({ x, z }, dx, dz, blocks)); if (Math.hypot(to.x - x, to.z - z) > s * 0.6) todo.push([to.x, to.z]); });
+  }
+  return names;
+}
+test('on foot: doors are open and every room can be entered', () => [['flat', FLAT], ['page 4', P4]].forEach(([label, plan]) => { // the glass door to the balcony of page 4 was read as a window
+  wipe(); Home.create({ name: 'Walk', plan }); const home = Home.list()[0], docs = {}; docsOf(home).forEach((d, i) => { docs[home.plan.rooms[i].id] = d; });
+  const blocks = Home.walkSolids({ home, facts: Home.facts(home, docs) }), start = Home.walkFrom(home, blocks);
+  const first = Home.roomAt(home, start); assert.ok(first && first.type === 'living', `${label}: starts in ${first && first.name}`); assert.ok(!blocks.some(o => run('walkPush')(start.x, start.z, o)), 'starts in something');
+  const seen = reach(home, blocks, start); home.plan.rooms.filter(r => label === 'flat' || r.name !== 'Balcony').forEach(r => assert.ok(seen.has(r.name), `${label}: ${r.name} cannot be reached, only ${[...seen].join(', ')}`));
+}));
+test('on foot: walls, windows and furniture stop, doors do not', () => {
+  const plan = oneRoom('custom', 4, 4, [['s', 2, 0.9, 'door', false], ['n', 2, 1.2, 'window', false]]);
+  wipe(); Home.create({ name: 'Box', plan, furnish: false }); const home = Home.list()[0], doc = docsOf(home)[0]; doc.state.items.push({ id: 'cupboard', t: 'wardrobe', x: -1, z: 0, r: 0, c: 0x9a6b43 });
+  const blocks = Home.walkSolids({ home, facts: Home.facts(home, { [home.plan.rooms[0].id]: doc }) }), go = (x, z, dx, dz) => Home.onGrounds(home, () => run('walkMove')({ x, z }, dx, dz, blocks));
+  assert.ok(go(1, 0, 5, 0).x < 1.81, 'through a wall'); assert.ok(go(0, -0.9, 0, -5).z > -1.81, 'through a window'); assert.ok(go(0, 1, 0, 1.6).z > 2.4, 'the door is shut');
+  assert.ok(go(-1, 1.5, 0, -1.5).z > 0.3, 'through a wardrobe'); assert.ok(go(1, 1.2, 0, 5).z < 1.81, 'through the wall beside the door');
+  assert.strictEqual(run('sceneState.room.width') === home.plan.size[0] + 3, false, 'the design in the editor was left changed');
 });
 test('a full storage during a correction changes nothing', () => {
   const home = make(), before = plain(local), plan = plain(FLAT);
@@ -397,6 +429,47 @@ test('the wheel draws the home again', () => {
   const on = {}, was = ctx.THREE, home = make(); Home.exit(); // the view is built anew, with this stand-in
   ctx.THREE = new Proxy(was, { get: (t, k) => (k === 'OrbitControls' ? function () { return new Proxy(anything, { get: (o, p) => (p === 'addEventListener' ? (type, fn) => { on[type] = fn; } : o[p]) }); } : was[k]) });
   try { Home.open(home.id); run('_dirtyFrames = 0'); on.change(); assert.ok(run('_dirtyFrames') > 0); } finally { ctx.THREE = was; }
+});
+
+
+// ---- a venue: an event hall inside the walls of the plan
+const HALL = { size: [28, 18], height: 4.5, venue: { guests: 160 },
+  walls: [[0, 0, 28, 0.25], [0, 17.75, 28, 18], [0, 0, 0.25, 18], [27.75, 0, 28, 18], [20, 0, 20.25, 18], [20, 9, 28, 9.25]],
+  openings: [{ type: 'door', rect: [20, 14.5, 20.25, 16.3], leaf: [18.2, 14.5] }, { type: 'door', rect: [20, 2, 20.25, 3], leaf: [21.25, 2] }, { type: 'door', rect: [27.75, 14.5, 28, 16.3], leaf: null }, { type: 'window', rect: [3, 0, 5, 0.25], leaf: null }],
+  rooms: [{ id: 'mainhall', name: 'Banquet hall', type: 'event', box: [0.25, 0.25, 20, 17.75] }, { id: 'kitchen1', name: 'Kitchen', type: 'kitchen', box: [20.25, 0.25, 27.75, 9] }, { id: 'lobby001', name: 'Lobby', type: 'custom', box: [20.25, 9.25, 27.75, 17.75] }] };
+const venue = (guests, over = {}) => { wipe(); const id = Home.create({ name: 'Palace', plan: { ...plain(HALL), venue: { guests }, ...over } }); return Home.read(id); }, seatsIn = st => run('swap')(st, () => run('countSeats()'));
+run('var swap = (st, fn) => { const was = sceneState; sceneState = st; try { return fn(); } finally { sceneState = was; } }; var clashes = () => sceneState.items.map(it => clashOf(it)).filter(Boolean); var feet = it => ({ x: it.x, z: it.z, ...footprint(it) });');
+test('an event hall has a stage away from the entrance, an aisle, and tables for the guests', () => [16, 80, 112].forEach(guests => {
+  const home = venue(guests), st = docsOf(home)[0].state, of = t => st.items.filter(it => it.t === t), [stage] = of('stage_platform'), feet = run('feet');
+  assert.ok(stage, 'no stage'); assert.ok(stage.x < -6, `the stage is not at the far end: ${stage.x}`); assert.strictEqual(st.roomType, 'custom'); assert.strictEqual(st.room.height, 4.5);
+  assert.strictEqual(of('banquet_set').length, guests / 8); assert.ok(seatsIn(st) >= guests); assert.deepStrictEqual(plain(run('swap')(st, () => run('clashes()'))), []);
+  const [carpet] = of('red_carpet'), way = run('swap')(st, () => feet(carpet)); assert.ok(way.w > 8, 'the aisle is short');
+  run('swap')(st, () => { const r = st.room, inWay = { ...way, x: way.x + 0.1 }; of('banquet_set').forEach(t => { const f = feet(t); assert.ok(!run('overlaps')(f, inWay, 0), 'a table on the aisle'); assert.ok(Math.abs(f.x) + f.w / 2 <= r.width / 2 && Math.abs(f.z) + f.d / 2 <= r.length / 2); }); });
+  // The entrance, 1.8 m wide and swinging in, stays free
+  run('swap')(st, () => st.items.filter(it => it.wall === undefined && !/carpet/.test(it.t)).forEach(it => assert.ok(!run('overlaps')(feet(it), { x: 9.875 - 0.65, z: 6.4, w: 1.3, d: 1.8 }, 0.02), `${it.t} in the entrance`)));
+}));
+test('a hall that is too small says so by its seats, and keeps everything apart', () => {
+  const home = venue(900), st = docsOf(home)[0].state, seats = seatsIn(st);
+  assert.ok(seats >= 112 && seats < 900, String(seats)); assert.deepStrictEqual(plain(run('swap')(st, () => run('clashes()'))), []);
+  const small = venue(30, { size: [6.4, 8.4], walls: [[0, 0, 6.4, 0.2], [0, 8.2, 6.4, 8.4], [0, 0, 0.2, 8.4], [6.2, 0, 6.4, 8.4]], openings: [{ type: 'door', rect: [2.7, 8.2, 3.7, 8.4], leaf: null }], rooms: [{ id: 'smallone', name: 'Hall', type: 'event', box: [0.2, 0.2, 6.2, 8.2] }] }), s = docsOf(small)[0].state;
+  assert.ok(seatsIn(s) >= 8, 'no table at all'); assert.deepStrictEqual(plain(run('swap')(s, () => run('clashes()'))), []);
+});
+test('an own wall in the hall is respected, and guests are shared among two halls', () => {
+  const walls = [...plain(HALL.walls), [8, 0.25, 8.2, 6]], st = docsOf(venue(112, { walls }))[0].state;
+  assert.ok(st.innerWalls.length, 'the wall is gone'); assert.deepStrictEqual(plain(run('swap')(st, () => run('clashes()'))), []);
+  const rooms = plain(HALL.rooms); rooms[2].type = 'event'; const two = docsOf(venue(120, { rooms })); const a = seatsIn(two[0].state), b = seatsIn(two[2].state);
+  assert.ok(a > b && b >= 8 && a + b >= 120, `${a} and ${b}`);
+});
+test('new number of guests: an untouched hall is set again, an own arrangement stays', () => {
+  const home = venue(80), more = { ...plain(HALL), venue: { guests: 112 } }, count = d => d.state.items.filter(it => it.t === 'banquet_set').length;
+  assert.strictEqual(count(docsOf(home)[0]), 10); assert.strictEqual(Home.replan(home.id, more), true); assert.strictEqual(count(docsOf(Home.read(home.id))[0]), 14);
+  const doc = docsOf(Home.read(home.id))[0]; doc.state.items.push({ id: 'mandir01', t: 'mandir', x: 0, z: 0, r: 0 }); local.setItem(`studio:design:${doc.id}`, JSON.stringify(doc)); const before = local.getItem(`studio:design:${doc.id}`);
+  Home.replan(home.id, { ...more, venue: { guests: 40 } }); assert.strictEqual(local.getItem(`studio:design:${doc.id}`), before); assert.strictEqual(Home.read(home.id).plan.venue.guests, 40);
+});
+test('the plan keeps guests and slanted walls only when they make sense', () => {
+  const c = over => plain(Home.cleanPlan({ ...plain(HALL), ...over }));
+  assert.deepStrictEqual(c({ venue: { guests: 1e9 } }).venue, { guests: 5000 }); ['x', { guests: '5' }, { guests: NaN }, null].forEach(v => assert.ok(!('venue' in c({ venue: v }))));
+  assert.deepStrictEqual(c({ slanted: [[1, 2, 3, 4], [-5, 0, 99, 1], 'x', [1, 2, 3], null] }).slanted, [[1, 2, 3, 4], [0, 0, 28, 1]]); assert.ok(!('slanted' in c({ slanted: [] })));
 });
 
 console.log(`${passed} passed, ${failed} failed`);
